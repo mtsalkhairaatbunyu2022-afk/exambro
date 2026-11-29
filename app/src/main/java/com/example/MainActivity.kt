@@ -722,12 +722,15 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
         (function() {
             function isProtectedText(text) {
                 if (!text) return false;
-                return text === 'login ke google' ||
-                    text === 'sign in to google' ||
-                    text === 'pelajari lebih lanjut' ||
-                    text === 'learn more' ||
-                    (text.indexOf('login ke google') !== -1 && text.indexOf('menyimpan progres') !== -1) ||
-                    (text.indexOf('sign in to google') !== -1 && text.indexOf('save your progress') !== -1);
+                var t = text.replace(/\s+/g, ' ').trim();
+                return t === 'login ke google' ||
+                    t === 'sign in to google' ||
+                    t === 'pelajari lebih lanjut' ||
+                    t === 'learn more' ||
+                    t.indexOf('login ke google') !== -1 ||
+                    t.indexOf('sign in to google') !== -1 ||
+                    t.indexOf('pelajari lebih lanjut') !== -1 ||
+                    t.indexOf('learn more') !== -1;
             }
 
             function isProtectedNoticeLink(el) {
