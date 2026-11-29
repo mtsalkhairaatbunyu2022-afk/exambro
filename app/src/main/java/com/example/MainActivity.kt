@@ -720,51 +720,107 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
     view.evaluateJavascript(
         """
         (function() {
+            function isProtectedText(text) {
+                if (!text) return false;
+                return text === 'login ke google' ||
+                    text === 'sign in to google' ||
+                    text === 'pelajari lebih lanjut' ||
+                    text === 'learn more' ||
+                    (text.indexOf('login ke google') !== -1 && text.indexOf('menyimpan progres') !== -1) ||
+                    (text.indexOf('sign in to google') !== -1 && text.indexOf('save your progress') !== -1);
+            }
+
             function isProtectedNoticeLink(el) {
                 if (!el || el.nodeType !== 1) return false;
-                var href = (el.getAttribute && (el.getAttribute('href') || el.getAttribute('data-orig-href') || '')) || '';
-                var hrefLower = href.toLowerCase();
-                if (hrefLower.indexOf('accounts.google.com') !== -1 || hrefLower.indexOf('support.google.com') !== -1) {
+                if (el.getAttribute && el.getAttribute('data-exambro-locked-link') === 'true') {
                     return true;
                 }
+                var href = (el.getAttribute && (el.getAttribute('href') || el.getAttribute('data-orig-href') || '')) || '';
+                var hrefLower = href.toLowerCase();
+                if (hrefLower.indexOf('accounts.google.com') !== -1 ||
+                    hrefLower.indexOf('support.google.com') !== -1 ||
+                    hrefLower.indexOf('policies.google.com') !== -1) {
+                    return true;
+                }
+                if (el.querySelector && el.querySelector('input, textarea, [role="listitem"], [role="radiogroup"], [role="listbox"]')) {
+                    return false;
+                }
                 var text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
-                if (text.length > 0 && text.length <= 45) {
-                    if (text === 'login ke google' ||
-                        text === 'sign in to google' ||
-                        text === 'pelajari lebih lanjut' ||
-                        text === 'learn more') {
-                        return true;
-                    }
+                if (text.length > 0 && text.length <= 160 && isProtectedText(text)) {
+                    return true;
                 }
                 return false;
+            }
+
+            function neutralizeElement(el) {
+                if (!el || el.nodeType !== 1) return;
+                if (el.querySelector && el.querySelector('input, textarea, [role="listitem"], [role="radiogroup"], [role="listbox"]')) {
+                    return;
+                }
+                try {
+                    if (el.tagName && el.tagName.toUpperCase() === 'A') {
+                        var win = el.ownerDocument && el.ownerDocument.defaultView ? el.ownerDocument.defaultView : window;
+                        if (!el.getAttribute('data-exambro-styled')) {
+                            var cs = win.getComputedStyle ? win.getComputedStyle(el) : null;
+                            if (cs && cs.color) {
+                                el.style.setProperty('color', cs.color, 'important');
+                            }
+                            el.style.setProperty('text-decoration', 'underline', 'important');
+                            el.setAttribute('data-exambro-styled', 'true');
+                        }
+                        if (el.hasAttribute('href') && el.getAttribute('href') !== 'javascript:void(0)') {
+                            el.setAttribute('data-orig-href', el.getAttribute('href'));
+                            el.setAttribute('href', 'javascript:void(0)');
+                        }
+                    }
+                    el.setAttribute('data-exambro-locked-link', 'true');
+                    el.setAttribute('tabindex', '-1');
+                    el.setAttribute('aria-disabled', 'true');
+                    el.style.setProperty('pointer-events', 'none', 'important');
+                    el.style.setProperty('cursor', 'default', 'important');
+                    el.style.setProperty('-webkit-tap-highlight-color', 'transparent', 'important');
+                    if (el.hasAttribute('jsaction')) {
+                        el.removeAttribute('jsaction');
+                    }
+                    if (el.hasAttribute('target')) {
+                        el.removeAttribute('target');
+                    }
+                    if (el.hasAttribute('role')) {
+                        el.removeAttribute('role');
+                    }
+                    el.onclick = function(ev) {
+                        if (ev) {
+                            ev.preventDefault();
+                            if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+                            ev.stopPropagation();
+                        }
+                        return false;
+                    };
+                } catch (e) {}
             }
 
             function lockNoticeLinks(doc) {
                 if (!doc) return;
                 try {
-                    var candidates = doc.querySelectorAll('a, [role="link"], [role="button"], span[jsaction], div[jsaction]');
+                    // 1. Lock direct links, buttons, jsaction elements matching protected text or URLs
+                    var candidates = doc.querySelectorAll('a, [role="link"], [role="button"], span, div, p');
                     for (var i = 0; i < candidates.length; i++) {
                         var el = candidates[i];
                         if (isProtectedNoticeLink(el)) {
-                            el.setAttribute('data-exambro-locked-link', 'true');
-                            el.setAttribute('tabindex', '-1');
-                            el.setAttribute('aria-disabled', 'true');
-                            el.style.setProperty('pointer-events', 'none', 'important');
-                            el.style.setProperty('cursor', 'default', 'important');
-                            el.style.setProperty('-webkit-tap-highlight-color', 'transparent', 'important');
-                            if (el.hasAttribute('href')) {
-                                el.setAttribute('data-orig-href', el.getAttribute('href'));
+                            // Only neutralize container if it doesn't wrap extra non-notice sections
+                            var hasChildrenNotice = false;
+                            if (el.tagName && (el.tagName.toUpperCase() === 'DIV' || el.tagName.toUpperCase() === 'SECTION')) {
+                                var txt = (el.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                                if (txt.length > 160) continue;
                             }
-                            if (el.hasAttribute('target')) {
-                                el.removeAttribute('target');
-                            }
-                            el.onclick = function(ev) {
-                                if (ev) {
-                                    ev.preventDefault();
-                                    ev.stopPropagation();
+                            neutralizeElement(el);
+                            // Also neutralize all descendants (e.g. inner spans/links inside the autosave notice bar)
+                            if (el.querySelectorAll) {
+                                var inner = el.querySelectorAll('*');
+                                for (var j = 0; j < inner.length; j++) {
+                                    neutralizeElement(inner[j]);
                                 }
-                                return false;
-                            };
+                            }
                         }
                     }
                 } catch (err) {}
@@ -773,14 +829,9 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
             function findLockedAncestor(node) {
                 var cur = node;
                 var depth = 0;
-                while (cur && depth < 5) {
-                    if (cur.nodeType === 1) {
-                        if (cur.getAttribute && cur.getAttribute('data-exambro-locked-link') === 'true') {
-                            return cur;
-                        }
-                        if (isProtectedNoticeLink(cur)) {
-                            return cur;
-                        }
+                while (cur && depth < 6) {
+                    if (cur.nodeType === 1 && isProtectedNoticeLink(cur)) {
+                        return cur;
                     }
                     cur = cur.parentNode;
                     depth++;
@@ -794,11 +845,27 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                     if (!doc.getElementById('exambro-anticopy-style')) {
                         var style = doc.createElement('style');
                         style.id = 'exambro-anticopy-style';
-                        style.innerHTML = 'html, body, *, *::before, *::after { -webkit-touch-callout: none !important; -webkit-user-select: none !important; user-select: none !important; } input, textarea, [contenteditable="true"] { -webkit-user-select: text !important; user-select: text !important; } a[href*="accounts.google.com"], a[href*="support.google.com"], [data-exambro-locked-link="true"] { pointer-events: none !important; cursor: default !important; -webkit-tap-highlight-color: transparent !important; }';
+                        style.innerHTML = 'html, body, *, *::before, *::after { -webkit-touch-callout: none !important; -webkit-user-select: none !important; user-select: none !important; } input, textarea, [contenteditable="true"] { -webkit-user-select: text !important; user-select: text !important; } a[href*="accounts.google.com"], a[href*="support.google.com"], a[href*="policies.google.com"], [data-exambro-locked-link="true"], [data-exambro-locked-link="true"] * { pointer-events: none !important; cursor: default !important; -webkit-tap-highlight-color: transparent !important; }';
                         var target = doc.head || doc.documentElement;
                         if (target) target.appendChild(style);
                     }
                     lockNoticeLinks(doc);
+
+                    var win = doc.defaultView || window;
+                    if (win && !win.__exambroOpenPatched) {
+                        win.__exambroOpenPatched = true;
+                        var origOpen = win.open;
+                        win.open = function(openUrl) {
+                            var u = (openUrl || '').toString().toLowerCase();
+                            if (u.indexOf('accounts.google.com') !== -1 ||
+                                u.indexOf('support.google.com') !== -1 ||
+                                u.indexOf('policies.google.com') !== -1) {
+                                return null;
+                            }
+                            return origOpen ? origOpen.apply(win, arguments) : null;
+                        };
+                    }
+
                     if (!doc.__exambroAntiCopyAttached) {
                         doc.__exambroAntiCopyAttached = true;
                         var blockEvent = function(e) {
@@ -814,13 +881,12 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                                 return false;
                             }
                         };
-                        doc.addEventListener('click', blockLockedLinkEvent, true);
-                        doc.addEventListener('touchstart', blockLockedLinkEvent, true);
-                        doc.addEventListener('touchend', blockLockedLinkEvent, true);
-                        doc.addEventListener('pointerdown', blockLockedLinkEvent, true);
-                        doc.addEventListener('pointerup', blockLockedLinkEvent, true);
-                        doc.addEventListener('mousedown', blockLockedLinkEvent, true);
-                        doc.addEventListener('mouseup', blockLockedLinkEvent, true);
+                        var evtTarget = win || doc;
+                        var lockedEvents = ['click', 'auxclick', 'dblclick', 'touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'keydown'];
+                        for (var k = 0; k < lockedEvents.length; k++) {
+                            evtTarget.addEventListener(lockedEvents[k], blockLockedLinkEvent, true);
+                            doc.addEventListener(lockedEvents[k], blockLockedLinkEvent, true);
+                        }
                         doc.addEventListener('copy', blockEvent, true);
                         doc.addEventListener('cut', blockEvent, true);
                         doc.addEventListener('paste', blockEvent, true);
@@ -847,13 +913,19 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                             var active = doc.activeElement;
                             var tag = active && active.tagName ? active.tagName.toUpperCase() : '';
                             if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !(active && active.isContentEditable)) {
-                                var win = doc.defaultView || window;
                                 var sel = win && win.getSelection ? win.getSelection() : null;
                                 if (sel && !sel.isCollapsed) {
                                     sel.removeAllRanges();
                                 }
                             }
                         }, true);
+
+                        if (typeof MutationObserver !== 'undefined' && doc.documentElement) {
+                            var observer = new MutationObserver(function() {
+                                lockNoticeLinks(doc);
+                            });
+                            observer.observe(doc.documentElement, { childList: true, subtree: true });
+                        }
                     }
                 } catch (err) {}
             }
@@ -875,7 +947,7 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                             applyAntiCopyToDoc(frames[i].contentDocument);
                         } catch (e) {}
                     }
-                }, 400);
+                }, 300);
             }
         })();
         """.trimIndent(),
@@ -1156,16 +1228,30 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     }, "Android")
 
                     webViewClient = object : android.webkit.WebViewClient() {
+                        private var hasRenderedExamForm = false
+
                         override fun shouldOverrideUrlLoading(
                             view: android.webkit.WebView?,
                             request: android.webkit.WebResourceRequest?
                         ): Boolean {
+                            val rawUrl = request?.url?.toString()?.lowercase().orEmpty()
                             val host = request?.url?.host?.lowercase().orEmpty()
                             if (host.contains("support.google.com") || host.contains("policies.google.com")) {
                                 return true
                             }
-                            if (host.contains("accounts.google.com") && request?.hasGesture() == true) {
+                            if (rawUrl.contains("google.com/url") &&
+                                (rawUrl.contains("accounts.google.com") ||
+                                    rawUrl.contains("support.google.com") ||
+                                    rawUrl.contains("policies.google.com"))
+                            ) {
                                 return true
+                            }
+                            if (host.contains("accounts.google.com")) {
+                                val currentUrl = view?.url?.lowercase().orEmpty()
+                                val isOnForm = currentUrl.contains("docs.google.com/forms")
+                                if (request?.hasGesture() == true || hasRenderedExamForm || (isOnForm && request?.isRedirect == false)) {
+                                    return true
+                                }
                             }
                             return false
                         }
@@ -1182,6 +1268,9 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
 
                         override fun onPageFinished(view: android.webkit.WebView, url: String) {
                             super.onPageFinished(view, url)
+                            if (url.lowercase().contains("docs.google.com/forms")) {
+                                hasRenderedExamForm = true
+                            }
                             injectAntiCopyProtection(view)
                             view.evaluateJavascript(
                                 """
