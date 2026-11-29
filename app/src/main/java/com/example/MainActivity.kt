@@ -366,14 +366,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onRestart() {
         super.onRestart()
-        if (!isExamActive) {
-            hasPlayedWelcomeThisSession = false
-            isWelcomeAttemptInFlight = false
-            welcomeRetryCount = 0
-            if (!isTtsInitialized && !isTtsInitializing) {
-                initTts(forceRecreate = true)
-            }
-        }
     }
 
     override fun onResume() {
