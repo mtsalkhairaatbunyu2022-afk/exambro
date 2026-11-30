@@ -201,8 +201,29 @@ class MainActivity : ComponentActivity() {
                 }
 
                 try {
-                    tts?.setPitch(1.0f)
-                    tts?.setSpeechRate(1.0f)
+                    val availableVoices = tts?.voices
+                    if (availableVoices != null) {
+                        val localIdVoices = availableVoices.filter { v ->
+                            (v.locale.language.equals("id", ignoreCase = true) ||
+                                v.locale.language.equals("in", ignoreCase = true)) &&
+                                !v.isNetworkConnectionRequired &&
+                                v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+                        }
+                        val preferredVoice = localIdVoices.firstOrNull {
+                            it.name.contains("idd-local", ignoreCase = true) ||
+                                it.name.contains("idc-local", ignoreCase = true) ||
+                                it.name.contains("female", ignoreCase = true)
+                        } ?: localIdVoices.minByOrNull { it.name }
+                        if (preferredVoice != null) {
+                            tts?.voice = preferredVoice
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+
+                try {
+                    tts?.setPitch(1.42f)
+                    tts?.setSpeechRate(1.03f)
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
@@ -265,9 +286,10 @@ class MainActivity : ComponentActivity() {
         }
 
         try {
-            tts = if (preferredEngine != null) {
-                TextToSpeech(applicationContext, listener, preferredEngine)
-            } else {
+            val engineToUse = preferredEngine ?: "com.google.android.tts"
+            tts = try {
+                TextToSpeech(applicationContext, listener, engineToUse)
+            } catch (_: Exception) {
                 TextToSpeech(applicationContext, listener)
             }
         } catch (e: Exception) {
@@ -407,6 +429,11 @@ class MainActivity : ComponentActivity() {
         }
         try {
             forceMaxVolume()
+            try {
+                tts?.setPitch(1.42f)
+                tts?.setSpeechRate(1.03f)
+            } catch (_: Exception) {
+            }
             val result = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
                 val params = android.os.Bundle()
                 params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
