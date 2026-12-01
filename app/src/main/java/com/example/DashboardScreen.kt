@@ -45,11 +45,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -57,6 +60,8 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
@@ -76,6 +81,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -101,6 +107,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -185,6 +194,15 @@ fun DashboardScreen(
     val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
     var showServerConfigDialog by remember { mutableStateOf(false) }
     var customServerUrl by remember { mutableStateOf(updateViewModel.getCurrentManifestUrl()) }
+
+    var showExitPasswordConfigDialog by remember { mutableStateOf(false) }
+    var exitPasswordEnabledDraft by remember { mutableStateOf(ExitPasswordManager.isExitPasswordEnabled(context)) }
+    var currentExitPasswordInput by remember { mutableStateOf("") }
+    var newExitPasswordInput by remember { mutableStateOf("") }
+    var confirmExitPasswordInput by remember { mutableStateOf("") }
+    var exitPasswordConfigError by remember { mutableStateOf<String?>(null) }
+    var showCurrentExitPwd by remember { mutableStateOf(false) }
+    var showNewExitPwd by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -447,7 +465,7 @@ fun DashboardScreen(
                     GuideRuleItem("2", "Pilih 'Masuk Ujian / Scan QR' untuk memindai QR Code dari pengawas, atau 'Input Link / Token Ujian' untuk menempel link ujian.")
                     GuideRuleItem("3", "Selama ujian berlangsung, layar akan masuk ke Mode Aman (anti-screenshot, anti-copy-paste, dan penguncian layar).")
                     GuideRuleItem("4", "Dilarang menekan tombol Home, membuka Recent Apps, split-screen, atau membuka aplikasi mengambang.")
-                    GuideRuleItem("5", "Setelah selesai mengirim jawaban ujian, tekan tombol panah merah di pojok kanan atas untuk keluar dengan aman.")
+                    GuideRuleItem("5", "Setelah selesai mengirim jawaban ujian, tekan tombol panah merah di pojok kanan atas lalu masukkan password ujian / pengawas untuk keluar dengan aman.")
                 }
             },
             confirmButton = {
@@ -501,6 +519,202 @@ fun DashboardScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showServerConfigDialog = false }) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+
+    // Dialog 4B: Pengaturan Password Keluar Ujian (Khusus Pengawas)
+    if (showExitPasswordConfigDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitPasswordConfigDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Password Keluar Ujian", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Siswa wajib memasukkan password pengawas saat menekan tombol panah keluar setelah ujian.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Wajib Password Keluar",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = exitPasswordEnabledDraft,
+                            onCheckedChange = {
+                                exitPasswordEnabledDraft = it
+                                exitPasswordConfigError = null
+                            },
+                            modifier = Modifier.testTag("toggle_exit_password_switch")
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    OutlinedTextField(
+                        value = currentExitPasswordInput,
+                        onValueChange = {
+                            currentExitPasswordInput = it
+                            exitPasswordConfigError = null
+                        },
+                        label = { Text("Password Saat Ini (Wajib)") },
+                        placeholder = { Text("Masukkan password saat ini") },
+                        singleLine = true,
+                        visualTransformation = if (showCurrentExitPwd) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { showCurrentExitPwd = !showCurrentExitPwd },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (showCurrentExitPwd) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (showCurrentExitPwd) "Sembunyikan password" else "Tampilkan password"
+                                )
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("current_exit_password_input")
+                    )
+
+                    OutlinedTextField(
+                        value = newExitPasswordInput,
+                        onValueChange = {
+                            newExitPasswordInput = it
+                            exitPasswordConfigError = null
+                        },
+                        label = { Text("Password Baru (Opsional)") },
+                        placeholder = { Text("Minimal 4 karakter jika ingin ganti") },
+                        singleLine = true,
+                        visualTransformation = if (showNewExitPwd) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { showNewExitPwd = !showNewExitPwd },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (showNewExitPwd) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (showNewExitPwd) "Sembunyikan password baru" else "Tampilkan password baru"
+                                )
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("new_exit_password_input")
+                    )
+
+                    if (newExitPasswordInput.isNotBlank()) {
+                        OutlinedTextField(
+                            value = confirmExitPasswordInput,
+                            onValueChange = {
+                                confirmExitPasswordInput = it
+                                exitPasswordConfigError = null
+                            },
+                            label = { Text("Konfirmasi Password Baru") },
+                            placeholder = { Text("Ulangi password baru") },
+                            singleLine = true,
+                            visualTransformation = if (showNewExitPwd) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("confirm_new_exit_password_input")
+                        )
+                    }
+
+                    if (!exitPasswordConfigError.isNullOrBlank()) {
+                        Text(
+                            text = exitPasswordConfigError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (!ExitPasswordManager.verifyExitPassword(context, currentExitPasswordInput)) {
+                            exitPasswordConfigError = "Password saat ini salah."
+                            return@Button
+                        }
+
+                        if (newExitPasswordInput.isNotBlank() || confirmExitPasswordInput.isNotBlank()) {
+                            when (
+                                ExitPasswordManager.updateExitPassword(
+                                    context = context,
+                                    currentPassword = currentExitPasswordInput,
+                                    newPassword = newExitPasswordInput,
+                                    confirmPassword = confirmExitPasswordInput
+                                )
+                            ) {
+                                ExitPasswordUpdateResult.Success -> {
+                                    ExitPasswordManager.setExitPasswordEnabled(
+                                        context = context,
+                                        currentPassword = newExitPasswordInput,
+                                        enabled = exitPasswordEnabledDraft
+                                    )
+                                    showExitPasswordConfigDialog = false
+                                    Toast.makeText(context, "Password keluar ujian berhasil diperbarui!", Toast.LENGTH_SHORT).show()
+                                }
+                                ExitPasswordUpdateResult.WrongCurrentPassword -> {
+                                    exitPasswordConfigError = "Password saat ini salah."
+                                }
+                                ExitPasswordUpdateResult.NewPasswordTooShort -> {
+                                    exitPasswordConfigError = "Password baru minimal 4 karakter."
+                                }
+                                ExitPasswordUpdateResult.PasswordMismatch -> {
+                                    exitPasswordConfigError = "Konfirmasi password baru tidak cocok."
+                                }
+                            }
+                        } else {
+                            ExitPasswordManager.setExitPasswordEnabled(
+                                context = context,
+                                currentPassword = currentExitPasswordInput,
+                                enabled = exitPasswordEnabledDraft
+                            )
+                            showExitPasswordConfigDialog = false
+                            val statusText = if (exitPasswordEnabledDraft) "diaktifkan" else "dinonaktifkan"
+                            Toast.makeText(context, "Password keluar ujian $statusText.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("save_exit_password_button")
+                ) {
+                    Text("Simpan")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showExitPasswordConfigDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Batal")
                 }
             }
@@ -749,6 +963,27 @@ fun DashboardScreen(
                                     text = "Versi Aktif: v${updateState.currentVersionName} (Build ${updateState.currentVersionCode})",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    exitPasswordEnabledDraft = ExitPasswordManager.isExitPasswordEnabled(context)
+                                    currentExitPasswordInput = ""
+                                    newExitPasswordInput = ""
+                                    confirmExitPasswordInput = ""
+                                    exitPasswordConfigError = null
+                                    showCurrentExitPwd = false
+                                    showNewExitPwd = false
+                                    showExitPasswordConfigDialog = true
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("exit_password_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = "Pengaturan Password Keluar Ujian",
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                             IconButton(

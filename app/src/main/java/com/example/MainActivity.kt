@@ -68,6 +68,16 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -80,12 +90,14 @@ class MainActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
     private var isTtsInitialized = false
     private var isTtsInitializing = false
-    private var hasRetriedGoogleEngine = false
+    private var hasTriedSystemDefaultFallback = false
     private var ttsRecoveryCount = 0
     private var welcomeRetryCount = 0
     private var hasPlayedWelcomeThisSession = false
+    private var leftAppToBackground = false
     private var isWelcomeAttemptInFlight = false
     private var activeWelcomeUtteranceId: String? = null
+    private var ttsInitTimeoutRunnable: Runnable? = null
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val pendingSpeechQueue = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
 
@@ -149,9 +161,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun initTts(forceRecreate: Boolean = false, preferredEngine: String? = null) {
+    private fun initTts(forceRecreate: Boolean = false, useSystemDefault: Boolean = false) {
         if (isTtsInitializing && !forceRecreate) return
         isTtsInitializing = true
+
+        ttsInitTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        ttsInitTimeoutRunnable = null
 
         if (forceRecreate) {
             isTtsInitialized = false
@@ -163,11 +178,18 @@ class MainActivity : ComponentActivity() {
             tts = null
         }
 
+        var createdTts: TextToSpeech? = null
         val listener = TextToSpeech.OnInitListener { status ->
-            isTtsInitializing = false
-            if (status == TextToSpeech.SUCCESS) {
-                hasRetriedGoogleEngine = false
-                ttsRecoveryCount = 0
+            mainHandler.post {
+                if (isFinishing || isDestroyed) return@post
+                if (createdTts != null && tts !== createdTts) return@post
+
+                ttsInitTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+                ttsInitTimeoutRunnable = null
+                isTtsInitializing = false
+
+                if (status == TextToSpeech.SUCCESS) {
+                    ttsRecoveryCount = 0
 
                 val indonesianLocales = listOf(
                     Locale("id", "ID"),
@@ -211,9 +233,8 @@ class MainActivity : ComponentActivity() {
                         }
                         val preferredVoice = localIdVoices.firstOrNull {
                             it.name.contains("idd-local", ignoreCase = true) ||
-                                it.name.contains("idc-local", ignoreCase = true) ||
-                                it.name.contains("female", ignoreCase = true)
-                        } ?: localIdVoices.minByOrNull { it.name }
+                                it.name.contains("idc-local", ignoreCase = true)
+                        }
                         if (preferredVoice != null) {
                             tts?.voice = preferredVoice
                         }
@@ -257,9 +278,8 @@ class MainActivity : ComponentActivity() {
                 } catch (_: Exception) {
                 }
 
-                isTtsInitialized = true
+                    isTtsInitialized = true
 
-                mainHandler.post {
                     // Drain queued violation/other speeches once TTS is initialized
                     val speechesToRun = synchronized(pendingSpeechQueue) {
                         val copy = pendingSpeechQueue.toList()
@@ -270,27 +290,41 @@ class MainActivity : ComponentActivity() {
                         speakInternal(speechText, mode)
                     }
 
-                    // If initial welcome hasn't played yet in this session, trigger once warm & focused
+                    // If initial welcome hasn't played yet in this session, trigger once warm
                     if (!hasPlayedWelcomeThisSession && !isExamActive) {
                         mainHandler.postDelayed({
                             tryPlayWelcomeGreeting()
                         }, 250L)
                     }
-                }
-            } else if (!hasRetriedGoogleEngine) {
-                hasRetriedGoogleEngine = true
-                mainHandler.post {
-                    initTts(forceRecreate = true, preferredEngine = "com.google.android.tts")
+                } else if (!useSystemDefault && !hasTriedSystemDefaultFallback) {
+                    hasTriedSystemDefaultFallback = true
+                    initTts(forceRecreate = true, useSystemDefault = true)
                 }
             }
         }
 
         try {
-            val engineToUse = preferredEngine ?: "com.google.android.tts"
-            tts = try {
-                TextToSpeech(applicationContext, listener, engineToUse)
-            } catch (_: Exception) {
+            createdTts = if (!useSystemDefault) {
+                try {
+                    TextToSpeech(applicationContext, listener, "com.google.android.tts")
+                } catch (_: Exception) {
+                    hasTriedSystemDefaultFallback = true
+                    TextToSpeech(applicationContext, listener)
+                }
+            } else {
                 TextToSpeech(applicationContext, listener)
+            }
+            tts = createdTts
+
+            if (!useSystemDefault && !hasTriedSystemDefaultFallback) {
+                val timeoutRunnable = Runnable {
+                    if (isTtsInitializing && !isTtsInitialized && !isFinishing && !isDestroyed && !hasTriedSystemDefaultFallback) {
+                        hasTriedSystemDefaultFallback = true
+                        initTts(forceRecreate = true, useSystemDefault = true)
+                    }
+                }
+                ttsInitTimeoutRunnable = timeoutRunnable
+                mainHandler.postDelayed(timeoutRunnable, 2500L)
             }
         } catch (e: Exception) {
             isTtsInitializing = false
@@ -305,7 +339,8 @@ class MainActivity : ComponentActivity() {
                 welcomeRetryCount++
                 mainHandler.postDelayed({
                     if (!isExamActive && !isFinishing && !isDestroyed && !hasPlayedWelcomeThisSession) {
-                        initTts(forceRecreate = true, preferredEngine = "com.google.android.tts")
+                        hasTriedSystemDefaultFallback = true
+                        initTts(forceRecreate = true, useSystemDefault = true)
                     }
                 }, 300L)
             }
@@ -314,7 +349,7 @@ class MainActivity : ComponentActivity() {
 
     private fun tryPlayWelcomeGreeting() {
         if (hasPlayedWelcomeThisSession || isWelcomeAttemptInFlight || isExamActive || isFinishing || isDestroyed) return
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !hasWindowFocus()) return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
 
         if (isTtsInitialized && tts != null) {
             val utteranceId = "ExambroWelcome_${System.currentTimeMillis()}"
@@ -334,14 +369,20 @@ class MainActivity : ComponentActivity() {
                         hasPlayedWelcomeThisSession = true
                     } else if (welcomeRetryCount < 2 && !isExamActive && !isFinishing && !isDestroyed) {
                         welcomeRetryCount++
-                        val fallbackEngine = if (welcomeRetryCount == 1) "com.google.android.tts" else null
-                        initTts(forceRecreate = true, preferredEngine = fallbackEngine)
+                        hasTriedSystemDefaultFallback = true
+                        initTts(forceRecreate = true, useSystemDefault = true)
                     }
                 }
             }, 1800L)
         } else if (!isTtsInitializing) {
-            initTts(forceRecreate = true)
+            initTts(forceRecreate = true, useSystemDefault = hasTriedSystemDefaultFallback)
         }
+    }
+
+    fun markExamEnteredInSession() {
+        hasPlayedWelcomeThisSession = true
+        leftAppToBackground = false
+        isWelcomeAttemptInFlight = false
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -349,6 +390,10 @@ class MainActivity : ComponentActivity() {
 
         instance = this
         ttsRecoveryCount = 0
+        welcomeRetryCount = 0
+        hasTriedSystemDefaultFallback = false
+        leftAppToBackground = false
+        isWelcomeAttemptInFlight = false
         val wasConfigChange = savedInstanceState?.getBoolean(KEY_WELCOME_CONFIG_CHANGE, false) ?: false
         hasPlayedWelcomeThisSession = if (wasConfigChange) {
             savedInstanceState?.getBoolean(KEY_WELCOME_PLAYED, false) ?: false
@@ -386,8 +431,24 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && !isExamActive) {
+            leftAppToBackground = true
+        }
+    }
+
     override fun onRestart() {
         super.onRestart()
+        if (leftAppToBackground && !isExamActive) {
+            leftAppToBackground = false
+            hasPlayedWelcomeThisSession = false
+            isWelcomeAttemptInFlight = false
+            welcomeRetryCount = 0
+            if (!isTtsInitialized && !isTtsInitializing) {
+                initTts(forceRecreate = true, useSystemDefault = hasTriedSystemDefaultFallback)
+            }
+        }
     }
 
     override fun onResume() {
@@ -460,7 +521,8 @@ class MainActivity : ComponentActivity() {
                             pendingSpeechQueue.add(Pair(text, queueMode))
                         }
                     }
-                    initTts(forceRecreate = true)
+                    hasTriedSystemDefaultFallback = true
+                    initTts(forceRecreate = true, useSystemDefault = true)
                 }
             }
         } catch (e: Exception) {
@@ -676,16 +738,27 @@ fun SecureExamApp() {
         DashboardScreen(
             onStartExam = { url ->
                 MainActivity.isExamActive = true
+                MainActivity.instance?.markExamEnteredInSession()
                 examUrl = url
             }
         )
     }
 }
 
-class WebAppInterface(private val onNameExtracted: (String) -> Unit) {
+class WebAppInterface(
+    private val onNameExtracted: (String) -> Unit,
+    private val onPasswordExtracted: (String) -> Unit
+) {
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
     @JavascriptInterface
     fun sendStudentName(name: String) {
-        onNameExtracted(name)
+        mainHandler.post { onNameExtracted(name) }
+    }
+
+    @JavascriptInterface
+    fun sendFormPassword(password: String) {
+        mainHandler.post { onPasswordExtracted(password) }
     }
 }
 
@@ -1035,6 +1108,7 @@ private fun SecureExamDialogFlag() {
 @Composable
 fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     var studentName by remember { mutableStateOf("") }
+    var capturedFormPassword by remember { mutableStateOf("") }
     val context = LocalContext.current
     val activity = context as? Activity
 
@@ -1111,6 +1185,31 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     }
 
     var showExitDialog by remember { mutableStateOf(false) }
+    var exitPasswordInput by remember { mutableStateOf("") }
+    var exitPasswordError by remember { mutableStateOf<String?>(null) }
+    var showExitPasswordText by remember { mutableStateOf(false) }
+    val requireExitPassword = remember(showExitDialog) {
+        ExitPasswordManager.isExitPasswordEnabled(context)
+    }
+
+    fun attemptExamExit() {
+        if (ExitPasswordManager.verifyExamExitInput(context, exitPasswordInput, capturedFormPassword)) {
+            MainActivity.isExamActive = false
+            MainActivity.isExamDialogOpen = false
+            MainActivity.instance?.speak("Anda keluar dari ujian")
+            exitPasswordInput = ""
+            exitPasswordError = null
+            showExitDialog = false
+            onFinishExam()
+        } else {
+            exitPasswordError = when {
+                exitPasswordInput.isBlank() -> "Password wajib diisi."
+                capturedFormPassword.isNotBlank() -> "Password salah! Masukkan password yang sama dengan di Google Form."
+                else -> "Password salah! Hubungi pengawas ujian."
+            }
+            Toast.makeText(context, exitPasswordError, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     LaunchedEffect(showExitDialog, showSettingsDialog, MainActivity.showWarningDialog) {
         MainActivity.isExamDialogOpen = showExitDialog || showSettingsDialog || MainActivity.showWarningDialog
@@ -1122,28 +1221,118 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     }
 
     if (showExitDialog) {
+        val usingFormPassword = capturedFormPassword.isNotBlank()
         AlertDialog(
-            onDismissRequest = { showExitDialog = false },
+            onDismissRequest = {
+                exitPasswordInput = ""
+                exitPasswordError = null
+                showExitDialog = false
+            },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
             title = {
                 SecureExamDialogFlag()
-                Text("Keluar Ujian")
+                Text("Keluar Ujian", fontWeight = FontWeight.Bold)
             },
-            text = { Text("Apakah Anda yakin ingin keluar dari halaman ujian yang aman?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = when {
+                            !requireExitPassword -> "Apakah Anda yakin ingin keluar dari halaman ujian yang aman?"
+                            usingFormPassword -> "Masukkan password yang sama saat mengisi Google Form untuk keluar dari halaman ujian."
+                            else -> "Masukkan password pengawas untuk keluar dari halaman ujian."
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (requireExitPassword) {
+                        OutlinedTextField(
+                            value = exitPasswordInput,
+                            onValueChange = {
+                                exitPasswordInput = it
+                                exitPasswordError = null
+                            },
+                            label = {
+                                Text(if (usingFormPassword) "Password Google Form" else "Password Pengawas")
+                            },
+                            placeholder = { Text("Masukkan password keluar") },
+                            singleLine = true,
+                            isError = exitPasswordError != null,
+                            supportingText = exitPasswordError?.let { err ->
+                                {
+                                    Text(
+                                        text = err,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            },
+                            visualTransformation = if (showExitPasswordText) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { showExitPasswordText = !showExitPasswordText },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("toggle_exit_password_visibility")
+                                ) {
+                                    Icon(
+                                        imageVector = if (showExitPasswordText) {
+                                            Icons.Filled.VisibilityOff
+                                        } else {
+                                            Icons.Filled.Visibility
+                                        },
+                                        contentDescription = if (showExitPasswordText) {
+                                            "Sembunyikan password"
+                                        } else {
+                                            "Tampilkan password"
+                                        }
+                                    )
+                                }
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { attemptExamExit() }
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("exit_exam_password_input")
+                        )
+                    }
+                }
+            },
             confirmButton = {
-                TextButton(onClick = { 
-                    MainActivity.isExamActive = false
-                    MainActivity.instance?.speak("Anda keluar dari ujian")
-                    showExitDialog = false
-                    onFinishExam() 
-                }) {
+                Button(
+                    onClick = { attemptExamExit() },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_exit_exam_button")
+                ) {
                     Text("Keluar")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { 
-                    MainActivity.instance?.stopSpeaking()
-                    showExitDialog = false 
-                }) {
+                TextButton(
+                    onClick = {
+                        MainActivity.instance?.stopSpeaking()
+                        exitPasswordInput = ""
+                        exitPasswordError = null
+                        showExitDialog = false
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("cancel_exit_exam_button")
+                ) {
                     Text("Batal")
                 }
             }
@@ -1245,9 +1434,139 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     settings.domStorageEnabled = true
                     settings.setSupportZoom(true)
                     
-                    addJavascriptInterface(WebAppInterface { name ->
-                        studentName = name
-                    }, "Android")
+                    addJavascriptInterface(
+                        WebAppInterface(
+                            onNameExtracted = { name -> studentName = name },
+                            onPasswordExtracted = { pwd ->
+                                val trimmed = pwd.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    capturedFormPassword = trimmed
+                                }
+                            }
+                        ),
+                        "Android"
+                    )
+
+                    fun injectFormFieldExtractor(view: android.webkit.WebView) {
+                        view.evaluateJavascript(
+                            """
+                            (function() {
+                                function matchesPasswordKeyword(text) {
+                                    if (!text) return false;
+                                    var t = text.replace(/\s+/g, ' ').trim().toLowerCase();
+                                    return t.indexOf('password') !== -1 ||
+                                        t.indexOf('pasword') !== -1 ||
+                                        t.indexOf('passcode') !== -1 ||
+                                        t.indexOf('kata sandi') !== -1 ||
+                                        t.indexOf('sandi') !== -1 ||
+                                        t.indexOf('token') !== -1 ||
+                                        t.indexOf('kode ujian') !== -1 ||
+                                        t.indexOf('kode akses') !== -1 ||
+                                        t.indexOf('kode masuk') !== -1 ||
+                                        t.indexOf('kode soal') !== -1 ||
+                                        t.indexOf('pin ujian') !== -1 ||
+                                        t.indexOf('pin akses') !== -1;
+                                }
+
+                                function extractFormFields() {
+                                    var nameSent = false;
+                                    var passwordSent = false;
+                                    var items = document.querySelectorAll('div[role="listitem"], div[data-params], div[role="list"] > div');
+                                    for (var i = 0; i < items.length; i++) {
+                                        var item = items[i];
+                                        var headingEl = item.querySelector('[role="heading"], .M7eMe, .HoXoMd');
+                                        var headingText = headingEl ? (headingEl.innerText || headingEl.textContent || '') : '';
+                                        var rawItemText = (item.innerText || item.textContent || '');
+                                        var titleText = (headingText || rawItemText).replace(/\s+/g, ' ').trim().toLowerCase();
+                                        var textInput = item.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea');
+                                        var inputHint = textInput ? ((textInput.getAttribute('aria-label') || '') + ' ' + (textInput.getAttribute('placeholder') || '')).toLowerCase() : '';
+
+                                        if (!passwordSent && !item.querySelector('div[role="radio"], div[role="checkbox"]')) {
+                                            var isPasswordTitle = (titleText.length > 0 && titleText.length <= 80 && matchesPasswordKeyword(titleText)) ||
+                                                matchesPasswordKeyword(inputHint);
+                                            if (isPasswordTitle) {
+                                                var pwdVal = '';
+                                                if (textInput && textInput.value && textInput.value.trim() !== '') {
+                                                    pwdVal = textInput.value.trim();
+                                                } else {
+                                                    var pwdOpt = item.querySelector('div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"]');
+                                                    if (pwdOpt) {
+                                                        var optVal = pwdOpt.getAttribute('data-value') || pwdOpt.innerText || '';
+                                                        if (optVal && optVal.trim() !== '' && optVal.toLowerCase().indexOf('pilih') === -1) {
+                                                            pwdVal = optVal.trim();
+                                                        }
+                                                    } else {
+                                                        var pwdCombo = item.querySelector('div[role="combobox"]');
+                                                        if (pwdCombo && pwdCombo.innerText && pwdCombo.innerText.trim() !== '' && pwdCombo.innerText.toLowerCase().indexOf('pilih') === -1) {
+                                                            pwdVal = pwdCombo.innerText.trim();
+                                                        }
+                                                    }
+                                                }
+                                                if (pwdVal.length > 0 && pwdVal.length <= 40) {
+                                                    window.Android.sendFormPassword(pwdVal);
+                                                    passwordSent = true;
+                                                }
+                                            }
+                                        }
+
+                                        if (!nameSent && (titleText.indexOf('nama') !== -1 || titleText.indexOf('siswa') !== -1 || titleText.indexOf('peserta') !== -1)) {
+                                            if (textInput && textInput.value && textInput.value.trim() !== '') {
+                                                window.Android.sendStudentName(textInput.value.trim());
+                                                nameSent = true;
+                                                continue;
+                                            }
+                                            var radio = item.querySelector('div[role="radio"][aria-checked="true"]');
+                                            if (radio) {
+                                                var rVal = radio.getAttribute('data-value') || radio.innerText;
+                                                if (rVal && rVal.trim() !== '') {
+                                                    window.Android.sendStudentName(rVal.trim());
+                                                    nameSent = true;
+                                                    continue;
+                                                }
+                                            }
+                                            var option = item.querySelector('div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"]');
+                                            if (option) {
+                                                var oVal = option.getAttribute('data-value') || option.innerText;
+                                                if (oVal && oVal.trim() !== '' && oVal.toLowerCase().indexOf('pilih') === -1) {
+                                                    window.Android.sendStudentName(oVal.trim());
+                                                    nameSent = true;
+                                                    continue;
+                                                }
+                                            }
+                                            var combobox = item.querySelector('div[role="combobox"]');
+                                            if (combobox) {
+                                                var cVal = combobox.innerText;
+                                                if (cVal && cVal.trim() !== '' && cVal.toLowerCase().indexOf('pilih') === -1) {
+                                                    window.Android.sendStudentName(cVal.trim());
+                                                    nameSent = true;
+                                                    continue;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (!passwordSent) {
+                                        var directPwd = document.querySelector('input[type="password"], input[name*="pass" i], input[name*="token" i], input[id*="pass" i], input[id*="token" i]');
+                                        if (directPwd && directPwd.value && directPwd.value.trim() !== '' && directPwd.value.trim().length <= 40) {
+                                            window.Android.sendFormPassword(directPwd.value.trim());
+                                        }
+                                    }
+                                }
+
+                                extractFormFields();
+                                if (!window.__exambroFieldExtractorInstalled) {
+                                    window.__exambroFieldExtractorInstalled = true;
+                                    document.addEventListener('input', extractFormFields, true);
+                                    document.addEventListener('change', extractFormFields, true);
+                                    document.addEventListener('keyup', extractFormFields, true);
+                                    document.addEventListener('click', extractFormFields, true);
+                                    setInterval(extractFormFields, 450);
+                                }
+                            })();
+                            """.trimIndent(),
+                            null
+                        )
+                    }
 
                     webViewClient = object : android.webkit.WebViewClient() {
                         private var hasRenderedExamForm = false
@@ -1286,6 +1605,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                         override fun doUpdateVisitedHistory(view: android.webkit.WebView, url: String?, isReload: Boolean) {
                             super.doUpdateVisitedHistory(view, url, isReload)
                             injectAntiCopyProtection(view)
+                            injectFormFieldExtractor(view)
                         }
 
                         override fun onPageFinished(view: android.webkit.WebView, url: String) {
@@ -1294,56 +1614,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                 hasRenderedExamForm = true
                             }
                             injectAntiCopyProtection(view)
-                            view.evaluateJavascript(
-                                """
-                                (function() {
-                                    function extractName() {
-                                        // Scan Google Form items
-                                        var items = document.querySelectorAll('div[role="listitem"], div[data-params], div[role="list"] > div');
-                                        for (var i = 0; i < items.length; i++) {
-                                            var item = items[i];
-                                            var itemText = (item.innerText || "").toLowerCase();
-                                            if (itemText.indexOf('nama') !== -1 || itemText.indexOf('siswa') !== -1 || itemText.indexOf('peserta') !== -1) {
-                                                // Check text input
-                                                var input = item.querySelector('input[type="text"], input:not([type="hidden"]), textarea');
-                                                if (input && input.value && input.value.trim() !== "") {
-                                                    window.Android.sendStudentName(input.value.trim());
-                                                    return;
-                                                }
-                                                // Check checked radio
-                                                var radio = item.querySelector('div[role="radio"][aria-checked="true"]');
-                                                if (radio) {
-                                                    var val = radio.getAttribute('data-value') || radio.innerText;
-                                                    if (val && val.trim() !== "") {
-                                                        window.Android.sendStudentName(val.trim());
-                                                        return;
-                                                    }
-                                                }
-                                                // Check dropdown selected option
-                                                var option = item.querySelector('div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"]');
-                                                if (option) {
-                                                    var val = option.getAttribute('data-value') || option.innerText;
-                                                    if (val && val.trim() !== "" && val.toLowerCase().indexOf('pilih') === -1) {
-                                                        window.Android.sendStudentName(val.trim());
-                                                        return;
-                                                    }
-                                                }
-                                                // Check combobox text
-                                                var combobox = item.querySelector('div[role="combobox"]');
-                                                if (combobox) {
-                                                    var val = combobox.innerText;
-                                                    if (val && val.trim() !== "" && val.toLowerCase().indexOf('pilih') === -1) {
-                                                        window.Android.sendStudentName(val.trim());
-                                                        return;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    setInterval(extractName, 1500);
-                                })();
-                                """.trimIndent(), null
-                            )
+                            injectFormFieldExtractor(view)
                         }
                     }
                     webChromeClient = object : android.webkit.WebChromeClient() {
@@ -1351,6 +1622,9 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                             super.onProgressChanged(view, newProgress)
                             if (view != null && newProgress >= 20) {
                                 injectAntiCopyProtection(view)
+                                if (newProgress >= 50) {
+                                    injectFormFieldExtractor(view)
+                                }
                             }
                         }
                     }
@@ -1400,17 +1674,22 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
 
         // Tombol Exit di pojok kanan atas dengan icon panah merah
         androidx.compose.material3.IconButton(
-            onClick = { 
-                MainActivity.instance?.speak("Anda keluar dari ujian")
-                showExitDialog = true 
+            onClick = {
+                exitPasswordInput = ""
+                exitPasswordError = null
+                showExitPasswordText = false
+                MainActivity.isExamDialogOpen = true
+                showExitDialog = true
             },
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(12.dp)
+                .size(48.dp)
                 .background(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
                     shape = androidx.compose.foundation.shape.CircleShape
                 )
+                .testTag("exit_exam_arrow_button")
         ) {
             androidx.compose.material3.Icon(
                 imageVector = Icons.Filled.ArrowForward,
