@@ -1055,7 +1055,7 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
 
 @Composable
 fun LogoWatermarkOverlay(
-    logoOpacity: Float = 0.08f
+    logoOpacity: Float = 0.13f
 ) {
     val context = LocalContext.current
     val logoBitmap: ImageBitmap? = remember(context) {
@@ -1066,15 +1066,22 @@ fun LogoWatermarkOverlay(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 24.dp, vertical = 32.dp)
             .testTag("exam_logo_watermark"),
         contentAlignment = Alignment.Center
     ) {
-        val watermarkSize = minOf(maxWidth, maxHeight) * 0.58f
+        val isPortrait = maxHeight >= maxWidth
+        val watermarkSize = if (isPortrait) {
+            minOf(maxWidth * 0.78f, maxHeight * 0.50f)
+        } else {
+            minOf(maxHeight * 0.68f, maxWidth * 0.45f)
+        }
         Image(
             bitmap = logoBitmap,
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            alpha = logoOpacity.coerceIn(0.03f, 0.25f),
+            alpha = logoOpacity.coerceIn(0.05f, 0.25f),
             modifier = Modifier.size(watermarkSize)
         )
     }
@@ -1143,7 +1150,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     val activity = context as? Activity
 
     // Watermark customization state
-    var logoWatermarkOpacity by remember { mutableFloatStateOf(0.08f) }
+    var logoWatermarkOpacity by remember { mutableFloatStateOf(0.13f) }
     var watermarkOpacity by remember { mutableFloatStateOf(0.20f) }
     var watermarkTextSizeSp by remember { mutableIntStateOf(22) }
     var watermarkSpeedSeconds by remember { mutableIntStateOf(12) }
@@ -1424,9 +1431,9 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     Text("Transparansi Watermark Logo Alkhairaat:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = logoWatermarkOpacity == 0.05f, onClick = { logoWatermarkOpacity = 0.05f }, label = { Text("Sangat Tipis (5%)") })
-                        FilterChip(selected = logoWatermarkOpacity == 0.08f, onClick = { logoWatermarkOpacity = 0.08f }, label = { Text("Tipis (8%)") })
-                        FilterChip(selected = logoWatermarkOpacity == 0.12f, onClick = { logoWatermarkOpacity = 0.12f }, label = { Text("Sedang (12%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.09f, onClick = { logoWatermarkOpacity = 0.09f }, label = { Text("Tipis (9%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.13f, onClick = { logoWatermarkOpacity = 0.13f }, label = { Text("Sedang (13%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.18f, onClick = { logoWatermarkOpacity = 0.18f }, label = { Text("Jelas (18%)") })
                     }
                 }
             },

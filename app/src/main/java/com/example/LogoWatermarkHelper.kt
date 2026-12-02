@@ -104,7 +104,37 @@ object LogoWatermarkHelper {
             }
         }
 
+        enhanceWatermarkColors(pixels)
         bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+    }
+
+    private fun enhanceWatermarkColors(pixels: IntArray) {
+        val hsv = FloatArray(3)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val a = Color.alpha(c)
+            if (a == 0) continue
+
+            val r = Color.red(c)
+            val g = Color.green(c)
+            val b = Color.blue(c)
+            Color.RGBToHSV(r, g, b, hsv)
+
+            val sat = hsv[1]
+            if (sat > 0.15f) {
+                hsv[1] = (sat * 1.45f).coerceIn(0f, 1f)
+                val hue = hsv[0]
+                if (hue in 40f..75f) {
+                    // Shift bright neon yellow toward richer golden-yellow so it stays visible over white forms
+                    hsv[0] = (hue - 8f).coerceAtLeast(36f)
+                    hsv[2] = (hsv[2] * 0.86f).coerceIn(0f, 1f)
+                } else if (hue in 85f..165f) {
+                    // Deepen green slightly for vibrant emerald contrast
+                    hsv[2] = (hsv[2] * 0.90f).coerceIn(0f, 1f)
+                }
+                pixels[i] = Color.HSVToColor(a, hsv)
+            }
+        }
     }
 
     private fun isDarkOuterPixel(pixel: Int): Boolean {
