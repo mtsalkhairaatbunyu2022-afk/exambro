@@ -30,12 +30,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -1051,6 +1054,33 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
 }
 
 @Composable
+fun LogoWatermarkOverlay(
+    logoOpacity: Float = 0.08f
+) {
+    val context = LocalContext.current
+    val logoBitmap: ImageBitmap? = remember(context) {
+        LogoWatermarkHelper.createTransparentWatermarkBitmap(context)?.asImageBitmap()
+    }
+    if (logoBitmap == null) return
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("exam_logo_watermark"),
+        contentAlignment = Alignment.Center
+    ) {
+        val watermarkSize = minOf(maxWidth, maxHeight) * 0.58f
+        Image(
+            bitmap = logoBitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            alpha = logoOpacity.coerceIn(0.03f, 0.25f),
+            modifier = Modifier.size(watermarkSize)
+        )
+    }
+}
+
+@Composable
 fun WatermarkOverlay(
     studentName: String,
     opacity: Float = 0.20f,
@@ -1113,6 +1143,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     val activity = context as? Activity
 
     // Watermark customization state
+    var logoWatermarkOpacity by remember { mutableFloatStateOf(0.08f) }
     var watermarkOpacity by remember { mutableFloatStateOf(0.20f) }
     var watermarkTextSizeSp by remember { mutableIntStateOf(22) }
     var watermarkSpeedSeconds by remember { mutableIntStateOf(12) }
@@ -1388,7 +1419,15 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                         FilterChip(selected = watermarkSpeedSeconds == 8, onClick = { watermarkSpeedSeconds = 8 }, label = { Text("Cepat") })
                     }
 
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
+                    Text("Transparansi Watermark Logo Alkhairaat:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = logoWatermarkOpacity == 0.05f, onClick = { logoWatermarkOpacity = 0.05f }, label = { Text("Sangat Tipis (5%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.08f, onClick = { logoWatermarkOpacity = 0.08f }, label = { Text("Tipis (8%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.12f, onClick = { logoWatermarkOpacity = 0.12f }, label = { Text("Sedang (12%)") })
+                    }
                 }
             },
             confirmButton = {
@@ -1636,7 +1675,10 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
             }
         )
         
-        // Watermark Overlay
+        // Watermark Logo Alkhairaat (transparan di atas layar ujian tanpa menutupi teks soal)
+        LogoWatermarkOverlay(logoOpacity = logoWatermarkOpacity)
+
+        // Watermark Nama Siswa (Running Text)
         WatermarkOverlay(
             studentName = studentName,
             opacity = watermarkOpacity,
