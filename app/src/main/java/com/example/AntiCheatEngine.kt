@@ -32,6 +32,8 @@ object AntiCheatEngine {
     }
 
     private fun checkRootMethod3(): Boolean {
+        val whichBinary = File("/system/xbin/which")
+        if (!whichBinary.exists()) return false
         var process: Process? = null
         return try {
             process = Runtime.getRuntime().exec(arrayOf("/system/xbin/which", "su"))

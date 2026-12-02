@@ -8,6 +8,12 @@ import androidx.annotation.DrawableRes
 
 object LogoWatermarkHelper {
 
+    @Volatile
+    private var cachedResId: Int = 0
+
+    @Volatile
+    private var cachedBitmap: Bitmap? = null
+
     /**
      * Loads a drawable bitmap and removes its outer dark/black background via
      * edge-seeded flood fill so only the emblem remains when drawn as a watermark.
@@ -16,6 +22,11 @@ object LogoWatermarkHelper {
         context: Context,
         @DrawableRes resId: Int = R.drawable.logo_alkhairaat
     ): Bitmap? {
+        val existing = cachedBitmap
+        if (existing != null && !existing.isRecycled && cachedResId == resId) {
+            return existing
+        }
+
         val options = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
@@ -31,7 +42,47 @@ object LogoWatermarkHelper {
         } ?: return null
 
         stripOuterDarkBackground(mutable)
-        return mutable
+        val trimmed = trimTransparentBounds(mutable)
+        cachedResId = resId
+        cachedBitmap = trimmed
+        return trimmed
+    }
+
+    private fun trimTransparentBounds(bitmap: Bitmap): Bitmap {
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width <= 0 || height <= 0) return bitmap
+
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        var minX = width
+        var minY = height
+        var maxX = -1
+        var maxY = -1
+
+        for (y in 0 until height) {
+            val rowOffset = y * width
+            for (x in 0 until width) {
+                if (Color.alpha(pixels[rowOffset + x]) > 8) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+
+        if (maxX < minX || maxY < minY) return bitmap
+        val croppedWidth = maxX - minX + 1
+        val croppedHeight = maxY - minY + 1
+        if (croppedWidth == width && croppedHeight == height) return bitmap
+
+        val cropped = Bitmap.createBitmap(bitmap, minX, minY, croppedWidth, croppedHeight)
+        if (cropped !== bitmap) {
+            bitmap.recycle()
+        }
+        return cropped
     }
 
     internal fun stripOuterDarkBackground(bitmap: Bitmap) {

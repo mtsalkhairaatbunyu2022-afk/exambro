@@ -115,6 +115,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -128,7 +132,7 @@ data class DeviceCheckSnapshot(
     val blockedApps: List<BlockedApp>
 )
 
-private fun readDeviceCheckSnapshot(context: Context): DeviceCheckSnapshot {
+private fun readQuickDeviceSnapshot(context: Context): DeviceCheckSnapshot {
     var isConnected = false
     var connectionLabel = "Offline (Tidak terhubung)"
     try {
@@ -154,6 +158,17 @@ private fun readDeviceCheckSnapshot(context: Context): DeviceCheckSnapshot {
     } catch (_: Exception) {
     }
 
+    return DeviceCheckSnapshot(
+        isConnected = isConnected,
+        connectionLabel = connectionLabel,
+        batteryPercent = batteryPercent,
+        environmentViolations = emptyList(),
+        blockedApps = emptyList()
+    )
+}
+
+private fun readDeviceCheckSnapshot(context: Context): DeviceCheckSnapshot {
+    val quick = readQuickDeviceSnapshot(context)
     val envViolations = try {
         AntiCheatEngine.scanEnvironment(context)
     } catch (_: Exception) {
@@ -165,10 +180,7 @@ private fun readDeviceCheckSnapshot(context: Context): DeviceCheckSnapshot {
         emptyList()
     }
 
-    return DeviceCheckSnapshot(
-        isConnected = isConnected,
-        connectionLabel = connectionLabel,
-        batteryPercent = batteryPercent,
+    return quick.copy(
         environmentViolations = envViolations,
         blockedApps = blockedApps
     )
@@ -181,8 +193,19 @@ fun DashboardScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val clipboardManager = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
 
-    var deviceSnapshot by remember { mutableStateOf(readDeviceCheckSnapshot(context)) }
+    var deviceSnapshot by remember { mutableStateOf(readQuickDeviceSnapshot(context)) }
+    val refreshDeviceSnapshotAsync: () -> Unit = remember(context) {
+        {
+            coroutineScope.launch {
+                val updated = withContext(Dispatchers.IO) {
+                    readDeviceCheckSnapshot(context)
+                }
+                deviceSnapshot = updated
+            }
+        }
+    }
     var manualUrl by remember { mutableStateOf("https://google.com") }
     var urlError by remember { mutableStateOf(false) }
 
@@ -207,7 +230,7 @@ fun DashboardScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                deviceSnapshot = readDeviceCheckSnapshot(context)
+                refreshDeviceSnapshotAsync()
                 updateViewModel.triggerAutoCheckIfNeeded(force = false)
             }
         }
@@ -257,7 +280,7 @@ fun DashboardScreen(
             activity?.intent?.removeExtra("SHOW_UPDATE_DIALOG")
             updateViewModel.showUpdateDialog()
         }
-        deviceSnapshot = readDeviceCheckSnapshot(context)
+        refreshDeviceSnapshotAsync()
         updateViewModel.triggerAutoCheckIfNeeded(force = true)
     }
 
@@ -432,7 +455,7 @@ fun DashboardScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        deviceSnapshot = readDeviceCheckSnapshot(context)
+                        refreshDeviceSnapshotAsync()
                         Toast.makeText(context, "Status diperbarui", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.height(48.dp)
@@ -827,18 +850,23 @@ fun DashboardScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
+            val isWideScreen = maxWidth >= 600.dp
+            val isFourColumn = maxWidth >= 720.dp
             Column(
                 modifier = Modifier
-                    .widthIn(max = 600.dp)
+                    .widthIn(max = if (isWideScreen) 840.dp else 600.dp)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .padding(
+                        horizontal = if (isWideScreen) 24.dp else 16.dp,
+                        vertical = 14.dp
+                    )
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -870,8 +898,8 @@ fun DashboardScreen(
                     )
                 }
 
-                // Grid 2x2 Kartu Menu Utama Interaktif
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Grid Kartu Menu Utama Interaktif (2x2 di HP, 4 kolom di tablet/layar lebar)
+                if (isFourColumn) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -898,12 +926,6 @@ fun DashboardScreen(
                                 .testTag("menu_input_link"),
                             onClick = { showInputLinkDialog = true }
                         )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
                         DashboardMenuTile(
                             title = "Cek Status\nKoneksi / HP",
                             subtitle = if (deviceSnapshot.isConnected) "Jaringan Aktif" else "Periksa Jaringan",
@@ -914,7 +936,7 @@ fun DashboardScreen(
                                 .weight(1f)
                                 .testTag("menu_device_status"),
                             onClick = {
-                                deviceSnapshot = readDeviceCheckSnapshot(context)
+                                refreshDeviceSnapshotAsync()
                                 showDeviceStatusDialog = true
                             }
                         )
@@ -929,6 +951,67 @@ fun DashboardScreen(
                                 .testTag("menu_exam_guide"),
                             onClick = { showGuideDialog = true }
                         )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            DashboardMenuTile(
+                                title = "Masuk Ujian /\nScan QR",
+                                subtitle = "Pindai QR Pengawas",
+                                icon = Icons.Filled.QrCodeScanner,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("menu_scan_qr"),
+                                onClick = { launchQrScanner() }
+                            )
+                            DashboardMenuTile(
+                                title = "Input Link /\nToken Ujian",
+                                subtitle = "Tempel URL Google Form",
+                                icon = Icons.Filled.Link,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("menu_input_link"),
+                                onClick = { showInputLinkDialog = true }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            DashboardMenuTile(
+                                title = "Cek Status\nKoneksi / HP",
+                                subtitle = if (deviceSnapshot.isConnected) "Jaringan Aktif" else "Periksa Jaringan",
+                                icon = Icons.Filled.VerifiedUser,
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("menu_device_status"),
+                                onClick = {
+                                    refreshDeviceSnapshotAsync()
+                                    showDeviceStatusDialog = true
+                                }
+                            )
+                            DashboardMenuTile(
+                                title = "Panduan /\nTata Tertib",
+                                subtitle = "Aturan Ujian CBT",
+                                icon = Icons.Filled.MenuBook,
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("menu_exam_guide"),
+                                onClick = { showGuideDialog = true }
+                            )
+                        }
                     }
                 }
 
@@ -1286,7 +1369,7 @@ private fun DashboardMenuTile(
 ) {
     ElevatedCard(
         modifier = modifier
-            .height(142.dp)
+            .heightIn(min = 136.dp)
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
@@ -1297,7 +1380,8 @@ private fun DashboardMenuTile(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .heightIn(min = 136.dp)
                 .padding(14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {

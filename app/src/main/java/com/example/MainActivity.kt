@@ -41,6 +41,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,6 +55,7 @@ import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.border
 import androidx.compose.animation.core.*
 import android.content.ClipboardManager
@@ -678,13 +682,15 @@ fun RunningText3D() {
             )
             .padding(vertical = 10.dp, horizontal = 12.dp)
     ) {
-        val width = maxWidth
+        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
         Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
             Box(
-                modifier = Modifier.offset(x = width * offsetFraction)
+                modifier = Modifier.graphicsLayer {
+                    translationX = widthPx * offsetFraction
+                }
             ) {
                 // Layer 3: Backmost 3D drop shadow (Deep forest dark shadow)
                 Text(
@@ -1019,8 +1025,13 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                         }, true);
 
                         if (typeof MutationObserver !== 'undefined' && doc.documentElement) {
+                            var lockTimer = null;
                             var observer = new MutationObserver(function() {
-                                lockNoticeLinks(doc);
+                                if (lockTimer) return;
+                                lockTimer = setTimeout(function() {
+                                    lockTimer = null;
+                                    lockNoticeLinks(doc);
+                                }, 180);
                             });
                             observer.observe(doc.documentElement, { childList: true, subtree: true });
                         }
@@ -1030,7 +1041,6 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
             applyAntiCopyToDoc(document);
             if (!window.__exambroSelectionGuard) {
                 window.__exambroSelectionGuard = setInterval(function() {
-                    applyAntiCopyToDoc(document);
                     var active = document.activeElement;
                     var tag = active && active.tagName ? active.tagName.toUpperCase() : '';
                     if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !(active && active.isContentEditable)) {
@@ -1045,7 +1055,7 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                             applyAntiCopyToDoc(frames[i].contentDocument);
                         } catch (e) {}
                     }
-                }, 300);
+                }, 2000);
             }
         })();
         """.trimIndent(),
@@ -1058,31 +1068,37 @@ fun LogoWatermarkOverlay(
     logoOpacity: Float = 0.13f
 ) {
     val context = LocalContext.current
-    val logoBitmap: ImageBitmap? = remember(context) {
-        LogoWatermarkHelper.createTransparentWatermarkBitmap(context)?.asImageBitmap()
+    val logoBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = context) {
+        value = withContext(Dispatchers.Default) {
+            LogoWatermarkHelper.createTransparentWatermarkBitmap(context)?.asImageBitmap()
+        }
     }
-    if (logoBitmap == null) return
+    val readyBitmap = logoBitmap ?: return
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 24.dp, vertical = 32.dp)
+            .clipToBounds()
             .testTag("exam_logo_watermark"),
         contentAlignment = Alignment.Center
     ) {
         val isPortrait = maxHeight >= maxWidth
-        val watermarkSize = if (isPortrait) {
-            minOf(maxWidth * 0.78f, maxHeight * 0.50f)
+        val targetWidth = if (isPortrait) {
+            maxOf(maxWidth, maxHeight / 1.35f)
         } else {
-            minOf(maxHeight * 0.68f, maxWidth * 0.45f)
+            maxWidth
+        }
+        val targetHeight = if (isPortrait) {
+            maxHeight
+        } else {
+            maxOf(maxHeight, maxWidth / 1.35f)
         }
         Image(
-            bitmap = logoBitmap,
+            bitmap = readyBitmap,
             contentDescription = null,
-            contentScale = ContentScale.Fit,
+            contentScale = ContentScale.FillBounds,
             alpha = logoOpacity.coerceIn(0.05f, 0.25f),
-            modifier = Modifier.size(watermarkSize)
+            modifier = Modifier.requiredSize(width = targetWidth, height = targetHeight)
         )
     }
 }
@@ -1110,7 +1126,7 @@ fun WatermarkOverlay(
     )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val screenWidth = maxWidth
+        val screenWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
         
         Text(
             text = studentName.uppercase(),
@@ -1125,7 +1141,9 @@ fun WatermarkOverlay(
                     blurRadius = 2f
                 )
             ),
-            modifier = Modifier.offset(x = screenWidth * xOffsetFraction)
+            modifier = Modifier.graphicsLayer {
+                translationX = screenWidthPx * xOffsetFraction
+            }
         )
     }
 }
@@ -1473,11 +1491,18 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
 
     Box(modifier = Modifier.fillMaxSize()) {
         androidx.compose.ui.viewinterop.AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .imePadding(),
             factory = { ctx ->
                 SecureExamWebView(ctx).apply {
+                    setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+                    isVerticalScrollBarEnabled = true
+                    overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                     settings.setSupportZoom(true)
                     
                     addJavascriptInterface(
@@ -1512,6 +1537,22 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                         t.indexOf('kode soal') !== -1 ||
                                         t.indexOf('pin ujian') !== -1 ||
                                         t.indexOf('pin akses') !== -1;
+                                }
+
+                                function notifyName(val) {
+                                    var t = (val || '').trim();
+                                    if (t && window.__exambroLastSentName !== t) {
+                                        window.__exambroLastSentName = t;
+                                        window.Android.sendStudentName(t);
+                                    }
+                                }
+
+                                function notifyPassword(val) {
+                                    var t = (val || '').trim();
+                                    if (t && t.length <= 40 && window.__exambroLastSentPwd !== t) {
+                                        window.__exambroLastSentPwd = t;
+                                        window.Android.sendFormPassword(t);
+                                    }
                                 }
 
                                 function extractFormFields() {
@@ -1549,7 +1590,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                                     }
                                                 }
                                                 if (pwdVal.length > 0 && pwdVal.length <= 40) {
-                                                    window.Android.sendFormPassword(pwdVal);
+                                                    notifyPassword(pwdVal);
                                                     passwordSent = true;
                                                 }
                                             }
@@ -1557,7 +1598,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
 
                                         if (!nameSent && (titleText.indexOf('nama') !== -1 || titleText.indexOf('siswa') !== -1 || titleText.indexOf('peserta') !== -1)) {
                                             if (textInput && textInput.value && textInput.value.trim() !== '') {
-                                                window.Android.sendStudentName(textInput.value.trim());
+                                                notifyName(textInput.value);
                                                 nameSent = true;
                                                 continue;
                                             }
@@ -1565,7 +1606,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                             if (radio) {
                                                 var rVal = radio.getAttribute('data-value') || radio.innerText;
                                                 if (rVal && rVal.trim() !== '') {
-                                                    window.Android.sendStudentName(rVal.trim());
+                                                    notifyName(rVal);
                                                     nameSent = true;
                                                     continue;
                                                 }
@@ -1574,7 +1615,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                             if (option) {
                                                 var oVal = option.getAttribute('data-value') || option.innerText;
                                                 if (oVal && oVal.trim() !== '' && oVal.toLowerCase().indexOf('pilih') === -1) {
-                                                    window.Android.sendStudentName(oVal.trim());
+                                                    notifyName(oVal);
                                                     nameSent = true;
                                                     continue;
                                                 }
@@ -1583,7 +1624,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                             if (combobox) {
                                                 var cVal = combobox.innerText;
                                                 if (cVal && cVal.trim() !== '' && cVal.toLowerCase().indexOf('pilih') === -1) {
-                                                    window.Android.sendStudentName(cVal.trim());
+                                                    notifyName(cVal);
                                                     nameSent = true;
                                                     continue;
                                                 }
@@ -1593,8 +1634,8 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
 
                                     if (!passwordSent) {
                                         var directPwd = document.querySelector('input[type="password"], input[name*="pass" i], input[name*="token" i], input[id*="pass" i], input[id*="token" i]');
-                                        if (directPwd && directPwd.value && directPwd.value.trim() !== '' && directPwd.value.trim().length <= 40) {
-                                            window.Android.sendFormPassword(directPwd.value.trim());
+                                        if (directPwd && directPwd.value) {
+                                            notifyPassword(directPwd.value);
                                         }
                                     }
                                 }
@@ -1606,7 +1647,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                     document.addEventListener('change', extractFormFields, true);
                                     document.addEventListener('keyup', extractFormFields, true);
                                     document.addEventListener('click', extractFormFields, true);
-                                    setInterval(extractFormFields, 450);
+                                    setInterval(extractFormFields, 1000);
                                 }
                             })();
                             """.trimIndent(),
@@ -1693,32 +1734,25 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
             speedSeconds = watermarkSpeedSeconds
         )
         
-        // Status Bar (Settings) di pojok kiri atas
-        Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-            tonalElevation = 4.dp,
-            shadowElevation = 4.dp,
+        // Status Bar (Settings) di pojok kiri atas (48dp touch target + safeDrawing)
+        androidx.compose.material3.IconButton(
+            onClick = { showSettingsDialog = true },
             modifier = Modifier
                 .align(Alignment.TopStart)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(12.dp)
+                .size(48.dp)
+                .background(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    shape = androidx.compose.foundation.shape.CircleShape
+                )
+                .testTag("exam_display_settings_button")
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                androidx.compose.material3.IconButton(
-                    onClick = { showSettingsDialog = true },
-                    modifier = Modifier.size(22.dp)
-                ) {
-                    androidx.compose.material3.Icon(
-                        imageVector = Icons.Filled.Tune,
-                        contentDescription = "Pengaturan Display",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
+            androidx.compose.material3.Icon(
+                imageVector = Icons.Filled.Tune,
+                contentDescription = "Pengaturan Display",
+                tint = MaterialTheme.colorScheme.primary
+            )
         }
 
         // Tombol Exit di pojok kanan atas dengan icon panah merah
@@ -1732,6 +1766,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
             },
             modifier = Modifier
                 .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(12.dp)
                 .size(48.dp)
                 .background(
