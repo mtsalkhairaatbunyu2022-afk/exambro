@@ -1078,27 +1078,23 @@ fun LogoWatermarkOverlay(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .clipToBounds()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 24.dp, vertical = 32.dp)
             .testTag("exam_logo_watermark"),
         contentAlignment = Alignment.Center
     ) {
         val isPortrait = maxHeight >= maxWidth
-        val targetWidth = if (isPortrait) {
-            maxOf(maxWidth, maxHeight / 1.35f)
+        val watermarkSize = if (isPortrait) {
+            minOf(maxWidth * 0.78f, maxHeight * 0.50f)
         } else {
-            maxWidth
-        }
-        val targetHeight = if (isPortrait) {
-            maxHeight
-        } else {
-            maxOf(maxHeight, maxWidth / 1.35f)
+            minOf(maxHeight * 0.68f, maxWidth * 0.45f)
         }
         Image(
             bitmap = readyBitmap,
             contentDescription = null,
-            contentScale = ContentScale.FillBounds,
+            contentScale = ContentScale.Fit,
             alpha = logoOpacity.coerceIn(0.05f, 0.25f),
-            modifier = Modifier.requiredSize(width = targetWidth, height = targetHeight)
+            modifier = Modifier.size(watermarkSize)
         )
     }
 }
