@@ -2,10 +2,12 @@
   "name": "exambro-mts-bunyu-desktop",
   "version": "1.0.0",
   "description": "Exambro CBT MTs Alkhairaat Bunyu - Aplikasi Ujian Aman Desktop (Windows)",
+  "author": "MTs Alkhairaat Bunyu",
+  "license": "MIT",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/*.test.js",
+    "test": "node --test tests/exam-security.test.js",
     "build:win": "electron-builder --win portable"
   },
   "dependencies": {
@@ -28,14 +30,13 @@
       "src/**/*",
       "renderer/**/*",
       "assets/**/*",
-      "node_modules/jsqr/dist/jsQR.js",
       "package.json"
     ],
     "win": {
       "target": [
         "portable"
       ],
-      "icon": "assets/icon.png",
+      "icon": "assets/icon.ico",
       "artifactName": "Exambro-MTs-Bunyu-Windows.exe"
     },
     "portable": {
