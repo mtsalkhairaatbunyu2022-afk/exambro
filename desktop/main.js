@@ -21,6 +21,9 @@ const {
 
 // Ensure Web Speech API & Web Audio alerts work during focus-loss violations without user click
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+if (process.platform === 'win32') {
+  app.setAppUserModelId('id.sch.mtsalkhairaatbunyu.exambro.desktop');
+}
 
 let mainWindow = null;
 let clipboardSweepTimer = null;
