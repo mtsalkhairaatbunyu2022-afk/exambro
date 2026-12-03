@@ -588,6 +588,27 @@ ipcMain.handle('updater:download-exe', async (_, { downloadUrl, versionName }) =
   }
 });
 
+ipcMain.handle('updater:launch-exe', async (_, filePath) => {
+  try {
+    const resolved = path.resolve(String(filePath || ''));
+    const downloadsDir = path.resolve(app.getPath('downloads'));
+    if (!resolved.startsWith(downloadsDir) || !resolved.toLowerCase().endsWith('.exe') || !fs.existsSync(resolved)) {
+      return { ok: false, error: 'File update .exe tidak ditemukan di folder Downloads.' };
+    }
+    const errMsg = await shell.openPath(resolved);
+    if (errMsg) {
+      return { ok: false, error: errMsg };
+    }
+    examState.allowQuit = true;
+    setTimeout(() => {
+      app.quit();
+    }, 500);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || 'Gagal membuka aplikasi baru.') };
+  }
+});
+
 app.whenReady().then(() => {
   createMainWindow();
 

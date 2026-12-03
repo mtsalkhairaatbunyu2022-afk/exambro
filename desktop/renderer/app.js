@@ -66,12 +66,14 @@
   const btnCloseUpdateX = document.getElementById('btn-close-update-x');
   const btnUpdateLater = document.getElementById('btn-update-later');
   const btnUpdateDownload = document.getElementById('btn-update-download');
+  const btnUpdateLaunch = document.getElementById('btn-update-launch');
   const btnUpdateOpenPortal = document.getElementById('btn-update-open-portal');
 
   let qrStream = null;
   let qrScanRaf = null;
   let hasCapturedFormPassword = false;
   let latestUpdateInfo = null;
+  let downloadedUpdatePath = '';
 
   const watermarkPrefs = {
     studentName: '',
@@ -915,6 +917,7 @@
   // --- App Auto-Update Notification & Downloader ---
   function showUpdateModal(info) {
     latestUpdateInfo = info;
+    downloadedUpdatePath = '';
     const isForced = Boolean(info.forceUpdate);
     updateModalTitle.textContent = isForced
       ? '⚠️ Pembaruan Wajib Diperlukan'
@@ -923,6 +926,8 @@
     updateReleaseNotes.textContent = info.releaseNotes || '';
     updateStatusMsg.classList.add('hidden');
     updateProgressWrap.classList.add('hidden');
+    btnUpdateDownload.classList.remove('hidden');
+    btnUpdateLaunch.classList.add('hidden');
     btnCloseUpdateX.classList.toggle('hidden', isForced);
     btnUpdateLater.classList.toggle('hidden', isForced);
     openModal(modalUpdate);
@@ -998,12 +1003,25 @@
     btnUpdateDownload.textContent = '⬇️ Download .exe Terbaru';
 
     if (res.ok) {
+      downloadedUpdatePath = res.filePath;
       updateProgressFill.style.width = '100%';
-      updateStatusMsg.textContent = `✅ Unduhan selesai! File disimpan & folder dibuka: ${res.filePath}`;
+      updateStatusMsg.textContent = `✅ Unduhan selesai! Klik "Buka Versi Baru Sekarang" untuk langsung menjalankan versi terbaru.`;
       updateStatusMsg.className = 'success-text';
       updateStatusMsg.classList.remove('hidden');
+      btnUpdateDownload.classList.add('hidden');
+      btnUpdateLaunch.classList.remove('hidden');
     } else {
       updateStatusMsg.textContent = `❌ ${res.error || 'Gagal mengunduh.'} Silakan klik "Portal Web" untuk mengunduh lewat browser.`;
+      updateStatusMsg.className = 'error-text';
+      updateStatusMsg.classList.remove('hidden');
+    }
+  });
+
+  btnUpdateLaunch.addEventListener('click', async () => {
+    if (!downloadedUpdatePath) return;
+    const res = await api.launchUpdateExe(downloadedUpdatePath);
+    if (!res.ok) {
+      updateStatusMsg.textContent = `❌ ${res.error || 'Silakan buka file dari folder Downloads.'}`;
       updateStatusMsg.className = 'error-text';
       updateStatusMsg.classList.remove('hidden');
     }

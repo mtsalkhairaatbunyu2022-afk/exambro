@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('exambroDesktop', {
   openExternalUrl: (url) => ipcRenderer.invoke('updater:open-url', url),
   downloadUpdateExe: (downloadUrl, versionName) =>
     ipcRenderer.invoke('updater:download-exe', { downloadUrl, versionName }),
+  launchUpdateExe: (filePath) => ipcRenderer.invoke('updater:launch-exe', filePath),
   onUpdateProgress: (callback) => {
     const listener = (_, payload) => callback(payload);
     ipcRenderer.on('updater:progress', listener);
