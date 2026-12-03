@@ -59,6 +59,7 @@
     studentName: '',
     logoOpacity: 0.13,
     nameOpacity: 0.20,
+    nameSizePx: 30,
     speedSec: 12
   };
 
@@ -85,14 +86,38 @@
   }
   refreshSecurityBadge();
 
-  // --- Male-only TTS warning (Mirrors TtsVoiceHelper.kt) ---
+  // --- Male-only TTS warning + Reliable Windows SAPI5 Fallback ---
+  let cachedSpeechVoices = [];
+  let ttsTimerId = null;
+
+  function loadSpeechVoices() {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      const list = window.speechSynthesis.getVoices();
+      if (list && list.length > 0) {
+        cachedSpeechVoices = list;
+      }
+    } catch (_) {}
+  }
+
+  if ('speechSynthesis' in window) {
+    loadSpeechVoices();
+    window.speechSynthesis.onvoiceschanged = loadSpeechVoices;
+  }
+
   function isMaleVoiceDescriptor(name) {
     const lower = String(name || '').toLowerCase();
-    if (lower.includes('female') || lower.includes('wanita') || lower.includes('perempuan')) {
+    if (
+      lower.includes('female') ||
+      lower.includes('wanita') ||
+      lower.includes('perempuan') ||
+      lower.includes('gadis')
+    ) {
       return false;
     }
     return (
       lower.includes('ardi') ||
+      lower.includes('andika') ||
       lower.includes('male') ||
       lower.includes('pria') ||
       lower.includes('laki') ||
@@ -101,29 +126,104 @@
     );
   }
 
-  function speakMaleWarning(text) {
-    if (!('speechSynthesis' in window)) return;
+  function playAlertBeep() {
     try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'id-ID';
-      utterance.rate = 0.98;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.setValueAtTime(520, now + 0.14);
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.34);
+      setTimeout(() => ctx.close().catch(() => {}), 500);
+    } catch (_) {}
+  }
 
-      const voices = window.speechSynthesis.getVoices() || [];
-      const idVoices = voices.filter((v) =>
+  function speakMaleWarning(text) {
+    playAlertBeep();
+
+    if (ttsTimerId) {
+      clearTimeout(ttsTimerId);
+      ttsTimerId = null;
+    }
+
+    if (!('speechSynthesis' in window)) {
+      api.speakNativeTts(text);
+      return;
+    }
+
+    loadSpeechVoices();
+    const idVoices = cachedSpeechVoices.filter(
+      (v) =>
         String(v.lang || '').toLowerCase().startsWith('id') ||
         String(v.lang || '').toLowerCase().startsWith('in')
-      );
-      const maleVoice = idVoices.find((v) => isMaleVoiceDescriptor(v.name));
-      if (maleVoice) {
-        utterance.voice = maleVoice;
-        utterance.pitch = 0.94;
-      } else {
-        if (idVoices[0]) utterance.voice = idVoices[0];
-        utterance.pitch = 0.68;
-      }
-      window.speechSynthesis.speak(utterance);
-    } catch (_) {}
+    );
+
+    if (idVoices.length === 0) {
+      api.speakNativeTts(text);
+      return;
+    }
+
+    try {
+      window.speechSynthesis.cancel();
+      // Chromium requires a short delay after cancel() before speak()
+      ttsTimerId = setTimeout(() => {
+        ttsTimerId = null;
+        let started = false;
+        let fellBack = false;
+        const triggerNativeFallback = () => {
+          if (fellBack) return;
+          fellBack = true;
+          api.speakNativeTts(text);
+        };
+
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = 'id-ID';
+        utterance.rate = 0.98;
+        utterance.volume = 1.0;
+
+        const maleVoice = idVoices.find((v) => isMaleVoiceDescriptor(v.name));
+        if (maleVoice) {
+          utterance.voice = maleVoice;
+          utterance.pitch = 0.94;
+        } else {
+          utterance.voice = idVoices[0];
+          utterance.pitch = 0.68;
+        }
+
+        const guardTimer = setTimeout(() => {
+          if (!started) {
+            try {
+              window.speechSynthesis.cancel();
+            } catch (_) {}
+            triggerNativeFallback();
+          }
+        }, 750);
+
+        utterance.onstart = () => {
+          started = true;
+          clearTimeout(guardTimer);
+        };
+        utterance.onerror = () => {
+          clearTimeout(guardTimer);
+          if (!started) {
+            triggerNativeFallback();
+          }
+        };
+
+        window.speechSynthesis.speak(utterance);
+      }, 90);
+    } catch (_) {
+      api.speakNativeTts(text);
+    }
   }
 
   // --- Transparent Enhanced Alkhairaat Watermark (Mirrors LogoWatermarkHelper.kt) ---
@@ -263,6 +363,32 @@
       }
 
       ctx.putImageData(imageData, 0, 0);
+
+      // Trim empty outer margins so logo emblem scales cleanly to laptop/desktop screen
+      let minX = w;
+      let minY = h;
+      let maxX = -1;
+      let maxY = -1;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (data[(y * w + x) * 4 + 3] > 8) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX >= minX && maxY >= minY) {
+        const cropW = maxX - minX + 1;
+        const cropH = maxY - minY + 1;
+        if (cropW < w || cropH < h) {
+          const cropped = ctx.getImageData(minX, minY, cropW, cropH);
+          logoCanvas.width = cropW;
+          logoCanvas.height = cropH;
+          ctx.putImageData(cropped, 0, 0);
+        }
+      }
       applyWatermarkStyles();
     };
     img.src = '../assets/logo_alkhairaat.jpg';
@@ -273,8 +399,8 @@
     const vh = window.innerHeight;
     const isPortrait = vh >= vw;
     const sizePx = isPortrait
-      ? Math.min(vw * 0.78, vh * 0.50)
-      : Math.min(vh * 0.68, vw * 0.45);
+      ? Math.min(vw * 0.76, vh * 0.50)
+      : Math.min(vh * 0.72, vw * 0.46);
 
     logoCanvas.style.width = `${Math.round(sizePx)}px`;
     logoCanvas.style.height = `${Math.round(sizePx)}px`;
@@ -283,8 +409,11 @@
     const trimmedName = watermarkPrefs.studentName.trim();
     if (trimmedName) {
       nameWatermarkLayer.classList.remove('hidden');
-      nameWatermarkText.textContent = `${trimmedName}  •  CBT MTs Alkhairaat Bunyu`;
-      nameWatermarkText.style.color = `rgba(22, 101, 52, ${watermarkPrefs.nameOpacity})`;
+      nameWatermarkText.textContent = trimmedName.toUpperCase();
+      nameWatermarkText.style.color = `rgba(46, 125, 50, ${watermarkPrefs.nameOpacity})`;
+      const basePx = watermarkPrefs.nameSizePx || 30;
+      const responsivePx = vw >= 1280 ? basePx : Math.max(20, Math.round(basePx * 0.82));
+      nameWatermarkText.style.fontSize = `${responsivePx}px`;
       nameWatermarkText.style.animationDuration = `${watermarkPrefs.speedSec}s`;
     } else {
       nameWatermarkLayer.classList.add('hidden');
@@ -331,6 +460,8 @@
     dashboardView.classList.add('hidden');
     examView.classList.remove('hidden');
     examWebview.src = res.url;
+    requestAnimationFrame(applyWatermarkStyles);
+    setTimeout(applyWatermarkStyles, 260);
   }
 
   urlForm.addEventListener('submit', (e) => {
@@ -540,6 +671,10 @@
       <p><strong>Anti-Screenshot Desktop:</strong> ${sys.contentProtectionSupported ? '✅ Didukung Windows' : 'Standar'}</p>
       <p><strong>Kunci Password Exit:</strong> ${sec.exitPasswordEnabled ? '✅ Aktif' : '⚠️ Nonaktif'}</p>
     `;
+  });
+
+  document.getElementById('btn-test-tts').addEventListener('click', () => {
+    speakMaleWarning('Tes suara peringatan Exambro MTs Alkhairaat Bunyu. Suara aktif dan siap digunakan.');
   });
 
   // --- Proctor Password Modal ---

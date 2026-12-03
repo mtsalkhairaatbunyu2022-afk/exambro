@@ -1,4 +1,5 @@
-const { app, BrowserWindow, Menu, clipboard, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, ipcMain, screen, shell } = require('electron');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -13,8 +14,12 @@ const {
   getFormExtractorScript
 } = require('./src/exam-security');
 
+// Ensure Web Speech API & Web Audio alerts work during focus-loss violations without user click
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
 let mainWindow = null;
 let clipboardSweepTimer = null;
+let activeTtsProcess = null;
 
 const examState = {
   active: false,
@@ -335,6 +340,62 @@ ipcMain.handle('system:check-info', async () => {
     kioskSupported: true,
     contentProtectionSupported: process.platform === 'win32' || process.platform === 'darwin'
   };
+});
+
+ipcMain.handle('tts:speak-native', async (_, rawText) => {
+  const cleanText = String(rawText || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 300);
+  if (!cleanText) return false;
+
+  try {
+    shell.beep();
+  } catch (_) {}
+
+  if (process.platform !== 'win32') return false;
+
+  if (activeTtsProcess) {
+    try {
+      activeTtsProcess.kill();
+    } catch (_) {}
+    activeTtsProcess = null;
+  }
+
+  return new Promise((resolve) => {
+    try {
+      const psScript = [
+        'Add-Type -AssemblyName System.Speech;',
+        '$s = New-Object System.Speech.Synthesis.SpeechSynthesizer;',
+        '$voices = $s.GetInstalledVoices() | Where-Object { $_.Enabled };',
+        "$idMale = $voices | Where-Object { ($_.VoiceInfo.Culture.Name -like 'id*' -or $_.VoiceInfo.Culture.Name -like 'in*') -and $_.VoiceInfo.Gender -eq 'Male' } | Select-Object -First 1;",
+        "$anyMale = $voices | Where-Object { $_.VoiceInfo.Gender -eq 'Male' } | Select-Object -First 1;",
+        '$chosen = if ($idMale) { $idMale } else { $anyMale };',
+        'if ($chosen) { $s.SelectVoice($chosen.VoiceInfo.Name); }',
+        '$s.Rate = 0;',
+        '$s.Volume = 100;',
+        '$s.Speak($env:EXAMBRO_TTS_TEXT);'
+      ].join(' ');
+
+      const child = spawn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript],
+        {
+          env: { ...process.env, EXAMBRO_TTS_TEXT: cleanText },
+          windowsHide: true,
+          stdio: 'ignore'
+        }
+      );
+      activeTtsProcess = child;
+      child.on('error', () => {
+        if (activeTtsProcess === child) activeTtsProcess = null;
+        resolve(false);
+      });
+      child.on('exit', (code) => {
+        if (activeTtsProcess === child) activeTtsProcess = null;
+        resolve(code === 0);
+      });
+    } catch (_) {
+      resolve(false);
+    }
+  });
 });
 
 app.whenReady().then(() => {

@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('exambroDesktop', {
   readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   clearClipboard: () => ipcRenderer.invoke('clipboard:clear'),
   checkSystemInfo: () => ipcRenderer.invoke('system:check-info'),
+  speakNativeTts: (text) => ipcRenderer.invoke('tts:speak-native', text),
   onExamViolation: (callback) => {
     const listener = (_, payload) => callback(payload);
     ipcRenderer.on('exam:violation', listener);

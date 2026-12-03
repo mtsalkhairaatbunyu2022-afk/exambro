@@ -359,6 +359,89 @@ function getFormExtractorScript() {
           t.indexOf('pin akses') !== -1;
       }
 
+      function isExcludedNameTitle(titleLower) {
+        return titleLower.indexOf('nama sekolah') !== -1 ||
+          titleLower.indexOf('nama madrasah') !== -1 ||
+          titleLower.indexOf('nama lembaga') !== -1 ||
+          titleLower.indexOf('nama instansi') !== -1 ||
+          titleLower.indexOf('nama guru') !== -1 ||
+          titleLower.indexOf('nama pengawas') !== -1 ||
+          titleLower.indexOf('nama mapel') !== -1 ||
+          titleLower.indexOf('nama mata pelajaran') !== -1 ||
+          titleLower.indexOf('nama ujian') !== -1 ||
+          titleLower.indexOf('nama ruangan') !== -1 ||
+          titleLower.indexOf('nama ruang') !== -1;
+      }
+
+      function getNameTitlePriority(titleLower) {
+        if (!titleLower || titleLower.length > 140) return 0;
+        if (isExcludedNameTitle(titleLower)) return 0;
+        if (
+          titleLower.indexOf('nama lengkap') !== -1 ||
+          titleLower.indexOf('nama siswa') !== -1 ||
+          titleLower.indexOf('nama peserta') !== -1 ||
+          titleLower.indexOf('nama murid') !== -1 ||
+          titleLower.indexOf('nama santri') !== -1
+        ) {
+          return 3;
+        }
+        if (titleLower.indexOf('nama') !== -1) {
+          return 2;
+        }
+        if (titleLower.indexOf('pilih siswa') !== -1 || titleLower.indexOf('pilih peserta') !== -1) {
+          return 1;
+        }
+        return 0;
+      }
+
+      function cleanCandidateValue(raw) {
+        var v = String(raw || '').replace(/\\s+/g, ' ').trim();
+        if (!v || v.length > 80) return '';
+        var low = v.toLowerCase();
+        if (
+          low === 'pilih' ||
+          low === 'choose' ||
+          low === 'select' ||
+          low.indexOf('-- pilih') !== -1 ||
+          low.indexOf('pilih ') === 0 ||
+          low.indexOf('opsi ') === 0 ||
+          low.indexOf('yang lain') === 0 ||
+          low === 'cbt mts bunyu' ||
+          low === 'cbt mts alkhairaat bunyu'
+        ) {
+          return '';
+        }
+        return v;
+      }
+
+      function readItemChoiceValue(item, textInput) {
+        if (textInput && textInput.value) {
+          var tv = cleanCandidateValue(textInput.value);
+          if (tv) return tv;
+        }
+        var radio = item.querySelector('div[role="radio"][aria-checked="true"]');
+        if (radio) {
+          var rv = cleanCandidateValue(radio.getAttribute('data-value') || radio.innerText || radio.textContent);
+          if (rv) return rv;
+        }
+        var selectedOpts = item.querySelectorAll(
+          'div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"], div[role="listbox"] .KKjvXb'
+        );
+        for (var i = 0; i < selectedOpts.length; i++) {
+          var opt = selectedOpts[i];
+          var labelSpan = opt.querySelector('.vRMGwf, span');
+          var rawOpt = opt.getAttribute('data-value') || (labelSpan ? labelSpan.innerText : '') || opt.innerText || opt.textContent;
+          var ov = cleanCandidateValue(rawOpt);
+          if (ov) return ov;
+        }
+        var combobox = item.querySelector('div[role="combobox"]');
+        if (combobox) {
+          var cv = cleanCandidateValue(combobox.innerText || combobox.textContent);
+          if (cv) return cv;
+        }
+        return '';
+      }
+
       function emitMeta(type, value) {
         try {
           console.debug('__EXAMBRO_META__:' + JSON.stringify({ type: type, value: value }));
@@ -382,9 +465,15 @@ function getFormExtractorScript() {
       }
 
       function extractFormFields() {
-        var nameSent = false;
         var passwordSent = false;
-        var items = document.querySelectorAll('div[role="listitem"], div[data-params], div[role="list"] > div');
+        var bestName = '';
+        var bestNameScore = 0;
+
+        var listItems = document.querySelectorAll('div[role="listitem"]');
+        var items = listItems.length > 0
+          ? listItems
+          : document.querySelectorAll('div[data-params], div[role="list"] > div');
+
         for (var i = 0; i < items.length; i++) {
           var item = items[i];
           var headingEl = item.querySelector('[role="heading"], .M7eMe, .HoXoMd');
@@ -398,23 +487,7 @@ function getFormExtractorScript() {
             var isPasswordTitle = (titleText.length > 0 && titleText.length <= 80 && matchesPasswordKeyword(titleText)) ||
               matchesPasswordKeyword(inputHint);
             if (isPasswordTitle) {
-              var pwdVal = '';
-              if (textInput && textInput.value && textInput.value.trim() !== '') {
-                pwdVal = textInput.value.trim();
-              } else {
-                var pwdOpt = item.querySelector('div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"]');
-                if (pwdOpt) {
-                  var optVal = pwdOpt.getAttribute('data-value') || pwdOpt.innerText || '';
-                  if (optVal && optVal.trim() !== '' && optVal.toLowerCase().indexOf('pilih') === -1) {
-                    pwdVal = optVal.trim();
-                  }
-                } else {
-                  var pwdCombo = item.querySelector('div[role="combobox"]');
-                  if (pwdCombo && pwdCombo.innerText && pwdCombo.innerText.trim() !== '' && pwdCombo.innerText.toLowerCase().indexOf('pilih') === -1) {
-                    pwdVal = pwdCombo.innerText.trim();
-                  }
-                }
-              }
+              var pwdVal = readItemChoiceValue(item, textInput);
               if (pwdVal.length > 0 && pwdVal.length <= 40) {
                 notifyPassword(pwdVal);
                 passwordSent = true;
@@ -422,40 +495,21 @@ function getFormExtractorScript() {
             }
           }
 
-          if (!nameSent && (titleText.indexOf('nama') !== -1 || titleText.indexOf('siswa') !== -1 || titleText.indexOf('peserta') !== -1)) {
-            if (textInput && textInput.value && textInput.value.trim() !== '') {
-              notifyName(textInput.value);
-              nameSent = true;
-              continue;
-            }
-            var radio = item.querySelector('div[role="radio"][aria-checked="true"]');
-            if (radio) {
-              var rVal = radio.getAttribute('data-value') || radio.innerText;
-              if (rVal && rVal.trim() !== '') {
-                notifyName(rVal);
-                nameSent = true;
-                continue;
-              }
-            }
-            var option = item.querySelector('div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"]');
-            if (option) {
-              var oVal = option.getAttribute('data-value') || option.innerText;
-              if (oVal && oVal.trim() !== '' && oVal.toLowerCase().indexOf('pilih') === -1) {
-                notifyName(oVal);
-                nameSent = true;
-                continue;
-              }
-            }
-            var combobox = item.querySelector('div[role="combobox"]');
-            if (combobox) {
-              var cVal = combobox.innerText;
-              if (cVal && cVal.trim() !== '' && cVal.toLowerCase().indexOf('pilih') === -1) {
-                notifyName(cVal);
-                nameSent = true;
-                continue;
-              }
+          var nameScore = getNameTitlePriority(titleText);
+          if (nameScore === 0 && inputHint) {
+            nameScore = getNameTitlePriority(inputHint);
+          }
+          if (nameScore > bestNameScore) {
+            var candidateName = readItemChoiceValue(item, textInput);
+            if (candidateName) {
+              bestName = candidateName;
+              bestNameScore = nameScore;
             }
           }
+        }
+
+        if (bestName) {
+          notifyName(bestName);
         }
 
         if (!passwordSent) {
@@ -469,11 +523,29 @@ function getFormExtractorScript() {
       extractFormFields();
       if (!window.__exambroFieldExtractorInstalled) {
         window.__exambroFieldExtractorInstalled = true;
-        document.addEventListener('input', extractFormFields, true);
-        document.addEventListener('change', extractFormFields, true);
-        document.addEventListener('keyup', extractFormFields, true);
-        document.addEventListener('click', extractFormFields, true);
-        setInterval(extractFormFields, 1000);
+        var scheduleExtract = function() {
+          setTimeout(extractFormFields, 80);
+          setTimeout(extractFormFields, 320);
+        };
+        document.addEventListener('input', scheduleExtract, true);
+        document.addEventListener('change', scheduleExtract, true);
+        document.addEventListener('keyup', scheduleExtract, true);
+        document.addEventListener('click', scheduleExtract, true);
+        if (typeof MutationObserver !== 'undefined') {
+          var extractTimer = null;
+          var obs = new MutationObserver(function() {
+            if (extractTimer) return;
+            extractTimer = setTimeout(function() {
+              extractTimer = null;
+              extractFormFields();
+            }, 220);
+          });
+          var rootEl = document.body || document.documentElement;
+          if (rootEl) {
+            obs.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'aria-checked'] });
+          }
+        }
+        setInterval(extractFormFields, 900);
       }
     })();
   `;
