@@ -104,6 +104,8 @@ class MainActivity : ComponentActivity() {
     private var leftAppToBackground = false
     private var isWelcomeAttemptInFlight = false
     private var activeWelcomeUtteranceId: String? = null
+    private var activeTtsPitch: Float = TtsVoiceHelper.SHIFTED_MALE_PITCH
+    private var activeTtsSpeechRate: Float = TtsVoiceHelper.MALE_SPEECH_RATE
     private var ttsInitTimeoutRunnable: Runnable? = null
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val pendingSpeechQueue = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
@@ -230,28 +232,20 @@ class MainActivity : ComponentActivity() {
                 }
 
                 try {
-                    val availableVoices = tts?.voices
-                    if (availableVoices != null) {
-                        val localIdVoices = availableVoices.filter { v ->
-                            (v.locale.language.equals("id", ignoreCase = true) ||
-                                v.locale.language.equals("in", ignoreCase = true)) &&
-                                !v.isNetworkConnectionRequired &&
-                                v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
-                        }
-                        val preferredVoice = localIdVoices.firstOrNull {
-                            it.name.contains("idd-local", ignoreCase = true) ||
-                                it.name.contains("idc-local", ignoreCase = true)
-                        }
-                        if (preferredVoice != null) {
-                            tts?.voice = preferredVoice
-                        }
+                    val selection = TtsVoiceHelper.selectMaleIndonesianVoice(tts?.voices)
+                    activeTtsPitch = selection.pitch
+                    activeTtsSpeechRate = selection.speechRate
+                    if (selection.voice != null) {
+                        tts?.voice = selection.voice
                     }
                 } catch (_: Exception) {
+                    activeTtsPitch = TtsVoiceHelper.SHIFTED_MALE_PITCH
+                    activeTtsSpeechRate = TtsVoiceHelper.MALE_SPEECH_RATE
                 }
 
                 try {
-                    tts?.setPitch(1.42f)
-                    tts?.setSpeechRate(1.03f)
+                    tts?.setPitch(activeTtsPitch)
+                    tts?.setSpeechRate(activeTtsSpeechRate)
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
@@ -498,8 +492,8 @@ class MainActivity : ComponentActivity() {
         try {
             forceMaxVolume()
             try {
-                tts?.setPitch(1.42f)
-                tts?.setSpeechRate(1.03f)
+                tts?.setPitch(activeTtsPitch)
+                tts?.setSpeechRate(activeTtsSpeechRate)
             } catch (_: Exception) {
             }
             val result = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
