@@ -733,10 +733,12 @@ fun SecureExamApp() {
     var examUrl by remember { mutableStateOf<String?>(null) }
 
     if (examUrl != null) {
-        ActiveExamScreen(
-            url = examUrl!!,
-            onFinishExam = { examUrl = null }
-        )
+        MyApplicationTheme(darkTheme = false) {
+            ActiveExamScreen(
+                url = examUrl!!,
+                onFinishExam = { examUrl = null }
+            )
+        }
     } else {
         DashboardScreen(
             onStartExam = { url ->
@@ -1186,9 +1188,32 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
         }
     }
     
+    val view = LocalView.current
+
     DisposableEffect(Unit) {
+        val window = activity?.window
+        val previousBrightness = window?.attributes?.screenBrightness
+            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        val insetsController = window?.let {
+            try {
+                androidx.core.view.WindowCompat.getInsetsController(it, view)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val previousLightStatusBars = insetsController?.isAppearanceLightStatusBars
+        val previousLightNavBars = insetsController?.isAppearanceLightNavigationBars
+
         try {
-            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window?.let { win ->
+                val params = win.attributes
+                params.screenBrightness = 0.90f
+                win.attributes = params
+            }
+            insetsController?.isAppearanceLightStatusBars = true
+            insetsController?.isAppearanceLightNavigationBars = true
         } catch (_: Exception) {
         }
         val clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -1214,7 +1239,19 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
             MainActivity.isExamActive = false
             MainActivity.isExamDialogOpen = false
             try {
-                activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                window?.let { win ->
+                    val params = win.attributes
+                    params.screenBrightness = previousBrightness
+                    win.attributes = params
+                }
+                if (previousLightStatusBars != null) {
+                    insetsController?.isAppearanceLightStatusBars = previousLightStatusBars
+                }
+                if (previousLightNavBars != null) {
+                    insetsController?.isAppearanceLightNavigationBars = previousLightNavBars
+                }
             } catch (_: Exception) {
             }
             try {
@@ -1479,7 +1516,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.White)) {
         androidx.compose.ui.viewinterop.AndroidView(
             modifier = Modifier
                 .fillMaxSize()
@@ -1487,6 +1524,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                 .imePadding(),
             factory = { ctx ->
                 SecureExamWebView(ctx).apply {
+                    setBackgroundColor(android.graphics.Color.WHITE)
                     setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                     isVerticalScrollBarEnabled = true
                     overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
@@ -1494,6 +1532,12 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     settings.domStorageEnabled = true
                     settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                     settings.setSupportZoom(true)
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        settings.isAlgorithmicDarkeningAllowed = false
+                    } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        @Suppress("DEPRECATION")
+                        settings.forceDark = android.webkit.WebSettings.FORCE_DARK_OFF
+                    }
                     
                     addJavascriptInterface(
                         WebAppInterface(
