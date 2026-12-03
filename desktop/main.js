@@ -350,15 +350,90 @@ ipcMain.handle('system:check-info', async () => {
   };
 });
 
+function getPowershellExePath() {
+  const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+  return path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+}
+
+function runWindowsSpeechSynth(text, wavPath, preferIndonesianOnly) {
+  return new Promise((resolve) => {
+    try {
+      const psScript = [
+        'Add-Type -AssemblyName System.Speech;',
+        '$s = New-Object System.Speech.Synthesis.SpeechSynthesizer;',
+        '$voices = $s.GetInstalledVoices() | Where-Object { $_.Enabled };',
+        "$idMale = $voices | Where-Object { ($_.VoiceInfo.Culture.Name -like 'id*' -or $_.VoiceInfo.Culture.Name -like 'in*') -and $_.VoiceInfo.Gender -eq 'Male' } | Select-Object -First 1;",
+        "$idAny = $voices | Where-Object { $_.VoiceInfo.Culture.Name -like 'id*' -or $_.VoiceInfo.Culture.Name -like 'in*' } | Select-Object -First 1;",
+        "$anyMale = $voices | Where-Object { $_.VoiceInfo.Gender -eq 'Male' } | Select-Object -First 1;",
+        preferIndonesianOnly
+          ? '$chosen = if ($idMale) { $idMale } else { $idAny }; if (-not $chosen) { exit 2; }'
+          : '$chosen = if ($idMale) { $idMale } elseif ($idAny) { $idAny } else { $anyMale };',
+        'if ($chosen) { $s.SelectVoice($chosen.VoiceInfo.Name); }',
+        '$s.Rate = 0;',
+        '$s.Volume = 100;',
+        wavPath ? '$s.SetOutputToWaveFile($env:EXAMBRO_TTS_WAV);' : '$s.SetOutputToDefaultAudioDevice();',
+        '$s.Speak($env:EXAMBRO_TTS_TEXT);',
+        '$s.Dispose();'
+      ].join(' ');
+
+      const psExe = fs.existsSync(getPowershellExePath()) ? getPowershellExePath() : 'powershell.exe';
+      const child = spawn(
+        psExe,
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', psScript],
+        {
+          env: {
+            ...process.env,
+            EXAMBRO_TTS_TEXT: text,
+            EXAMBRO_TTS_WAV: wavPath || ''
+          },
+          windowsHide: true,
+          stdio: 'ignore'
+        }
+      );
+      activeTtsProcess = child;
+      child.on('error', () => {
+        if (activeTtsProcess === child) activeTtsProcess = null;
+        resolve({ ok: false });
+      });
+      child.on('exit', (code) => {
+        if (activeTtsProcess === child) activeTtsProcess = null;
+        resolve({ ok: code === 0 });
+      });
+    } catch (_) {
+      resolve({ ok: false });
+    }
+  });
+}
+
+async function fetchOnlineIndonesianTts(text) {
+  try {
+    const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=id&client=tw-ob&q=${encodeURIComponent(text)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await net.fetch(ttsUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+      },
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const arrayBuf = await res.arrayBuffer();
+    const buf = Buffer.from(arrayBuf);
+    if (buf.length < 400) return null;
+    return `data:audio/mpeg;base64,${buf.toString('base64')}`;
+  } catch (_) {
+    return null;
+  }
+}
+
 ipcMain.handle('tts:speak-native', async (_, rawText) => {
-  const cleanText = String(rawText || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 300);
-  if (!cleanText) return false;
+  const cleanText = String(rawText || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 220);
+  if (!cleanText) return { ok: false };
 
   try {
     shell.beep();
   } catch (_) {}
-
-  if (process.platform !== 'win32') return false;
 
   if (activeTtsProcess) {
     try {
@@ -367,43 +442,66 @@ ipcMain.handle('tts:speak-native', async (_, rawText) => {
     activeTtsProcess = null;
   }
 
-  return new Promise((resolve) => {
-    try {
-      const psScript = [
-        'Add-Type -AssemblyName System.Speech;',
-        '$s = New-Object System.Speech.Synthesis.SpeechSynthesizer;',
-        '$voices = $s.GetInstalledVoices() | Where-Object { $_.Enabled };',
-        "$idMale = $voices | Where-Object { ($_.VoiceInfo.Culture.Name -like 'id*' -or $_.VoiceInfo.Culture.Name -like 'in*') -and $_.VoiceInfo.Gender -eq 'Male' } | Select-Object -First 1;",
-        "$anyMale = $voices | Where-Object { $_.VoiceInfo.Gender -eq 'Male' } | Select-Object -First 1;",
-        '$chosen = if ($idMale) { $idMale } else { $anyMale };',
-        'if ($chosen) { $s.SelectVoice($chosen.VoiceInfo.Name); }',
-        '$s.Rate = 0;',
-        '$s.Volume = 100;',
-        '$s.Speak($env:EXAMBRO_TTS_TEXT);'
-      ].join(' ');
-
-      const child = spawn(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript],
-        {
-          env: { ...process.env, EXAMBRO_TTS_TEXT: cleanText },
-          windowsHide: true,
-          stdio: 'ignore'
+  // 1. Try local Windows Indonesian SAPI5 voice into WAV for reliable <audio> playback
+  if (process.platform === 'win32') {
+    const wavIdPath = path.join(os.tmpdir(), `exambro-tts-id-${Date.now()}.wav`);
+    const idRes = await runWindowsSpeechSynth(cleanText, wavIdPath, true);
+    if (idRes.ok && fs.existsSync(wavIdPath)) {
+      try {
+        const wavBuf = fs.readFileSync(wavIdPath);
+        fs.unlinkSync(wavIdPath);
+        if (wavBuf.length > 500) {
+          return {
+            ok: true,
+            engine: 'windows-sapi-id',
+            pitchShiftToMale: true,
+            dataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}`
+          };
         }
-      );
-      activeTtsProcess = child;
-      child.on('error', () => {
-        if (activeTtsProcess === child) activeTtsProcess = null;
-        resolve(false);
-      });
-      child.on('exit', (code) => {
-        if (activeTtsProcess === child) activeTtsProcess = null;
-        resolve(code === 0);
-      });
-    } catch (_) {
-      resolve(false);
+      } catch (_) {}
+    } else {
+      try { if (fs.existsSync(wavIdPath)) fs.unlinkSync(wavIdPath); } catch (_) {}
     }
-  });
+  }
+
+  // 2. Try online Indonesian TTS MP3 (clear Indonesian + pitch-shifted to male in <audio>)
+  const onlineDataUrl = await fetchOnlineIndonesianTts(cleanText);
+  if (onlineDataUrl) {
+    return {
+      ok: true,
+      engine: 'online-id-male',
+      pitchShiftToMale: true,
+      dataUrl: onlineDataUrl
+    };
+  }
+
+  // 3. Offline Windows SAPI5 Male WAV fallback (e.g., Microsoft David)
+  if (process.platform === 'win32') {
+    const wavFallbackPath = path.join(os.tmpdir(), `exambro-tts-fb-${Date.now()}.wav`);
+    const fbRes = await runWindowsSpeechSynth(cleanText, wavFallbackPath, false);
+    if (fbRes.ok && fs.existsSync(wavFallbackPath)) {
+      try {
+        const wavBuf = fs.readFileSync(wavFallbackPath);
+        fs.unlinkSync(wavFallbackPath);
+        if (wavBuf.length > 500) {
+          return {
+            ok: true,
+            engine: 'windows-sapi-male',
+            pitchShiftToMale: false,
+            dataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}`
+          };
+        }
+      } catch (_) {}
+    } else {
+      try { if (fs.existsSync(wavFallbackPath)) fs.unlinkSync(wavFallbackPath); } catch (_) {}
+    }
+
+    // 4. Last resort direct Windows audio output
+    const directRes = await runWindowsSpeechSynth(cleanText, null, false);
+    return { ok: directRes.ok, engine: 'windows-direct' };
+  }
+
+  return { ok: false };
 });
 
 ipcMain.handle('updater:get-local-version', async () => loadLocalBuildMeta());

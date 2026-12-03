@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:;" />
   <title>Exambro MTs Alkhairaat Bunyu - Desktop</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -189,6 +189,7 @@
       <div id="device-check-body" class="modal-body">
         Memeriksa...
       </div>
+      <p id="tts-test-status" class="small-note muted hidden" style="padding: 0 20px 10px;"></p>
       <div class="modal-footer">
         <button id="btn-test-tts" type="button" class="btn btn-secondary">🔊 Tes Suara Peringatan</button>
         <button type="button" class="btn btn-primary" data-close="modal-device">Tutup</button>

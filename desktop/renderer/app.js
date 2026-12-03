@@ -104,9 +104,10 @@
   }
   refreshSecurityBadge();
 
-  // --- Male-only TTS warning + Reliable Windows SAPI5 Fallback ---
+  // --- Male-only TTS warning + Reliable Audio Playback ---
   let cachedSpeechVoices = [];
-  let ttsTimerId = null;
+  let activeAudioPlayer = null;
+  let activeSpeechSeq = 0;
 
   function loadSpeechVoices() {
     if (!('speechSynthesis' in window)) return;
@@ -149,99 +150,136 @@
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(660, now);
-      osc.frequency.setValueAtTime(520, now + 0.14);
-      gain.gain.setValueAtTime(0.18, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      osc.frequency.setValueAtTime(720, now);
+      osc.frequency.setValueAtTime(540, now + 0.14);
+      gain.gain.setValueAtTime(0.24, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.34);
-      setTimeout(() => ctx.close().catch(() => {}), 500);
+      osc.stop(now + 0.36);
+      setTimeout(() => ctx.close().catch(() => {}), 550);
     } catch (_) {}
   }
 
-  function speakMaleWarning(text) {
+  function playSynthesizedDataUrl(dataUrl, pitchShiftToMale) {
+    return new Promise((resolve) => {
+      try {
+        if (activeAudioPlayer) {
+          activeAudioPlayer.pause();
+          activeAudioPlayer.src = '';
+          activeAudioPlayer = null;
+        }
+        const audio = new Audio(dataUrl);
+        audio.volume = 1.0;
+        if (pitchShiftToMale) {
+          if ('preservesPitch' in audio) audio.preservesPitch = false;
+          if ('mozPreservesPitch' in audio) audio.mozPreservesPitch = false;
+          if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = false;
+          audio.playbackRate = 0.87;
+        }
+        activeAudioPlayer = audio;
+        audio.onended = () => {
+          if (activeAudioPlayer === audio) activeAudioPlayer = null;
+        };
+        audio.onerror = () => resolve(false);
+        audio.play().then(() => resolve(true)).catch(() => resolve(false));
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  function speakViaWebSpeechLocal(text) {
+    return new Promise((resolve) => {
+      if (!('speechSynthesis' in window)) {
+        resolve(false);
+        return;
+      }
+      loadSpeechVoices();
+      const idVoices = cachedSpeechVoices.filter(
+        (v) =>
+          v.localService !== false &&
+          (String(v.lang || '').toLowerCase().startsWith('id') ||
+            String(v.lang || '').toLowerCase().startsWith('in'))
+      );
+      if (idVoices.length === 0) {
+        resolve(false);
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+        setTimeout(() => {
+          let settled = false;
+          const finish = (ok) => {
+            if (settled) return;
+            settled = true;
+            resolve(ok);
+          };
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.lang = 'id-ID';
+          utterance.rate = 0.98;
+          utterance.volume = 1.0;
+
+          const maleVoice = idVoices.find((v) => isMaleVoiceDescriptor(v.name));
+          if (maleVoice) {
+            utterance.voice = maleVoice;
+            utterance.pitch = 0.94;
+          } else {
+            utterance.voice = idVoices[0];
+            utterance.pitch = 0.68;
+          }
+
+          const timer = setTimeout(() => finish(false), 650);
+          utterance.onstart = () => {
+            clearTimeout(timer);
+            finish(true);
+          };
+          utterance.onerror = () => {
+            clearTimeout(timer);
+            finish(false);
+          };
+          window.speechSynthesis.speak(utterance);
+        }, 80);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  async function speakMaleWarning(text) {
+    const seq = ++activeSpeechSeq;
     playAlertBeep();
 
-    if (ttsTimerId) {
-      clearTimeout(ttsTimerId);
-      ttsTimerId = null;
-    }
-
-    if (!('speechSynthesis' in window)) {
-      api.speakNativeTts(text);
-      return;
-    }
-
-    loadSpeechVoices();
-    const idVoices = cachedSpeechVoices.filter(
-      (v) =>
-        String(v.lang || '').toLowerCase().startsWith('id') ||
-        String(v.lang || '').toLowerCase().startsWith('in')
-    );
-
-    if (idVoices.length === 0) {
-      api.speakNativeTts(text);
-      return;
-    }
-
     try {
-      window.speechSynthesis.cancel();
-      // Chromium requires a short delay after cancel() before speak()
-      ttsTimerId = setTimeout(() => {
-        ttsTimerId = null;
-        let started = false;
-        let fellBack = false;
-        const triggerNativeFallback = () => {
-          if (fellBack) return;
-          fellBack = true;
-          api.speakNativeTts(text);
-        };
-
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'id-ID';
-        utterance.rate = 0.98;
-        utterance.volume = 1.0;
-
-        const maleVoice = idVoices.find((v) => isMaleVoiceDescriptor(v.name));
-        if (maleVoice) {
-          utterance.voice = maleVoice;
-          utterance.pitch = 0.94;
-        } else {
-          utterance.voice = idVoices[0];
-          utterance.pitch = 0.68;
+      // 1. Main-process synthesizer: Windows Indonesian SAPI5 -> Online ID Male MP3 -> Windows Male SAPI5 WAV
+      const nativeRes = await api.speakNativeTts(text);
+      if (seq !== activeSpeechSeq) return { ok: false, engine: 'superseded' };
+      if (nativeRes && nativeRes.ok) {
+        if (nativeRes.dataUrl) {
+          const played = await playSynthesizedDataUrl(
+            nativeRes.dataUrl,
+            Boolean(nativeRes.pitchShiftToMale)
+          );
+          if (played) {
+            return { ok: true, engine: nativeRes.engine };
+          }
+        } else if (nativeRes.engine === 'windows-direct') {
+          return { ok: true, engine: 'windows-direct' };
         }
+      }
+    } catch (_) {}
 
-        const guardTimer = setTimeout(() => {
-          if (!started) {
-            try {
-              window.speechSynthesis.cancel();
-            } catch (_) {}
-            triggerNativeFallback();
-          }
-        }, 750);
-
-        utterance.onstart = () => {
-          started = true;
-          clearTimeout(guardTimer);
-        };
-        utterance.onerror = () => {
-          clearTimeout(guardTimer);
-          if (!started) {
-            triggerNativeFallback();
-          }
-        };
-
-        window.speechSynthesis.speak(utterance);
-      }, 90);
-    } catch (_) {
-      api.speakNativeTts(text);
-    }
+    // 2. Fallback to local Chromium Web Speech API if available
+    const webOk = await speakViaWebSpeechLocal(text);
+    return { ok: webOk, engine: webOk ? 'web-speech-local' : 'beep-only' };
   }
 
   // --- Transparent Enhanced Alkhairaat Watermark (Mirrors LogoWatermarkHelper.kt) ---
@@ -695,8 +733,22 @@
     `;
   });
 
-  document.getElementById('btn-test-tts').addEventListener('click', () => {
-    speakMaleWarning('Tes suara peringatan Exambro MTs Alkhairaat Bunyu. Suara aktif dan siap digunakan.');
+  document.getElementById('btn-test-tts').addEventListener('click', async () => {
+    const statusEl = document.getElementById('tts-test-status');
+    statusEl.textContent = '⏳ Menyiapkan dan memutar suara peringatan...';
+    statusEl.className = 'small-note muted';
+    statusEl.classList.remove('hidden');
+
+    const res = await speakMaleWarning(
+      'Tes suara peringatan Exambro MTs Alkhairaat Bunyu. Suara aktif dan siap digunakan.'
+    );
+    if (res && res.ok) {
+      statusEl.textContent = `✅ Suara peringatan aktif (${res.engine}).`;
+      statusEl.className = 'small-note success-text';
+    } else {
+      statusEl.textContent = '⚠️ Hanya nada peringatan yang terdengar; pastikan volume Windows dan paket suara tidak dibisukan.';
+      statusEl.className = 'small-note error-text';
+    }
   });
 
   // --- Proctor Password Modal ---
