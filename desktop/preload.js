@@ -17,6 +17,16 @@ contextBridge.exposeInMainWorld('exambroDesktop', {
   clearClipboard: () => ipcRenderer.invoke('clipboard:clear'),
   checkSystemInfo: () => ipcRenderer.invoke('system:check-info'),
   speakNativeTts: (text) => ipcRenderer.invoke('tts:speak-native', text),
+  getLocalVersion: () => ipcRenderer.invoke('updater:get-local-version'),
+  checkForUpdate: () => ipcRenderer.invoke('updater:check'),
+  openExternalUrl: (url) => ipcRenderer.invoke('updater:open-url', url),
+  downloadUpdateExe: (downloadUrl, versionName) =>
+    ipcRenderer.invoke('updater:download-exe', { downloadUrl, versionName }),
+  onUpdateProgress: (callback) => {
+    const listener = (_, payload) => callback(payload);
+    ipcRenderer.on('updater:progress', listener);
+    return () => ipcRenderer.removeListener('updater:progress', listener);
+  },
   onExamViolation: (callback) => {
     const listener = (_, payload) => callback(payload);
     ipcRenderer.on('exam:violation', listener);

@@ -25,6 +25,9 @@ permissions:
 jobs:
   build-and-sync-pages:
     runs-on: ubuntu-latest
+    outputs:
+      version_code: ${{ steps.version.outputs.code }}
+      version_name: ${{ steps.version.outputs.name }}
 
     steps:
       - name: Checkout repository
@@ -243,11 +246,19 @@ jobs:
         working-directory: desktop
         run: npm test
 
+      - name: Stamp Desktop Version Metadata
+        working-directory: desktop
+        env:
+          WIN_VER_CODE: ${{ needs.build-and-sync-pages.outputs.version_code }}
+          WIN_VER_NAME: ${{ needs.build-and-sync-pages.outputs.version_name }}
+        run: |
+          node -e "const fs=require('fs'); fs.writeFileSync('src/build-meta.json', JSON.stringify({ versionCode: Number(process.env.WIN_VER_CODE), versionName: process.env.WIN_VER_NAME }, null, 2));"
+
       - name: Build Windows Portable EXE
         working-directory: desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npm run build:win
+        run: npm run build:win -- --config.extraMetadata.version=${{ needs.build-and-sync-pages.outputs.version_name }}
 
       - name: Upload Windows EXE Artifact
         uses: actions/upload-artifact@v4

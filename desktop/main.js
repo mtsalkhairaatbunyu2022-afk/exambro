@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, clipboard, ipcMain, screen, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, clipboard, ipcMain, net, screen, shell } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -13,6 +13,11 @@ const {
   getAntiCopyScript,
   getFormExtractorScript
 } = require('./src/exam-security');
+const {
+  CLOUDFLARE_UPDATE_URL,
+  loadLocalBuildMeta,
+  evaluateUpdateResponse
+} = require('./src/updater');
 
 // Ensure Web Speech API & Web Audio alerts work during focus-loss violations without user click
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -396,6 +401,90 @@ ipcMain.handle('tts:speak-native', async (_, rawText) => {
       resolve(false);
     }
   });
+});
+
+ipcMain.handle('updater:get-local-version', async () => loadLocalBuildMeta());
+
+ipcMain.handle('updater:check', async () => {
+  const localMeta = loadLocalBuildMeta();
+  try {
+    const response = await net.fetch(`${CLOUDFLARE_UPDATE_URL}?t=${Date.now()}`, {
+      cache: 'no-store'
+    });
+    if (!response.ok) {
+      return { ok: false, localMeta, error: `HTTP ${response.status}` };
+    }
+    const remoteJson = await response.json();
+    const evaluation = evaluateUpdateResponse(localMeta, remoteJson);
+    if (evaluation.hasUpdate && Notification.isSupported()) {
+      try {
+        new Notification({
+          title: `Pembaruan Exambro v${evaluation.remoteVersionName} Tersedia`,
+          body: 'Klik tombol Download Update di aplikasi untuk mengunduh versi Windows terbaru.'
+        }).show();
+      } catch (_) {}
+    }
+    return { ok: true, ...evaluation };
+  } catch (err) {
+    return { ok: false, localMeta, error: String(err?.message || 'Gagal memeriksa pembaruan') };
+  }
+});
+
+ipcMain.handle('updater:open-url', async (_, targetUrl) => {
+  try {
+    const parsed = new URL(String(targetUrl || ''));
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      await shell.openExternal(parsed.toString());
+      return true;
+    }
+  } catch (_) {}
+  return false;
+});
+
+ipcMain.handle('updater:download-exe', async (_, { downloadUrl, versionName }) => {
+  try {
+    const parsed = new URL(String(downloadUrl || ''));
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { ok: false, error: 'URL unduhan tidak valid.' };
+    }
+
+    const response = await net.fetch(parsed.toString());
+    if (!response.ok || !response.body) {
+      return { ok: false, error: `Gagal mengunduh (HTTP ${response.status})` };
+    }
+
+    const totalBytes = Number(response.headers.get('content-length')) || 0;
+    const downloadsDir = app.getPath('downloads');
+    const safeVersion = String(versionName || 'latest').replace(/[^a-zA-Z0-9._-]/g, '');
+    const filePath = path.join(downloadsDir, `Exambro-MTs-Bunyu-Windows-v${safeVersion}.exe`);
+    const fileStream = fs.createWriteStream(filePath);
+
+    let receivedBytes = 0;
+    const reader = response.body.getReader();
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = Buffer.from(value);
+      receivedBytes += chunk.length;
+      fileStream.write(chunk);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        const percent = totalBytes > 0 ? Math.min(100, Math.round((receivedBytes / totalBytes) * 100)) : null;
+        mainWindow.webContents.send('updater:progress', { receivedBytes, totalBytes, percent });
+      }
+    }
+
+    await new Promise((resolve, reject) => {
+      fileStream.on('finish', resolve);
+      fileStream.on('error', reject);
+      fileStream.end();
+    });
+
+    shell.showItemInFolder(filePath);
+    return { ok: true, filePath };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || 'Gagal mengunduh file pembaruan.') };
+  }
 });
 
 app.whenReady().then(() => {

@@ -51,9 +51,27 @@
   const violationTitle = document.getElementById('violation-title');
   const violationReason = document.getElementById('violation-reason');
 
+  const updateBanner = document.getElementById('update-banner');
+  const updateBannerTitle = document.getElementById('update-banner-title');
+  const updateBannerDesc = document.getElementById('update-banner-desc');
+  const appVersionLabel = document.getElementById('app-version-label');
+  const modalUpdate = document.getElementById('modal-update');
+  const updateModalTitle = document.getElementById('update-modal-title');
+  const updateVersionSummary = document.getElementById('update-version-summary');
+  const updateReleaseNotes = document.getElementById('update-release-notes');
+  const updateProgressWrap = document.getElementById('update-progress-wrap');
+  const updateProgressFill = document.getElementById('update-progress-fill');
+  const updateProgressText = document.getElementById('update-progress-text');
+  const updateStatusMsg = document.getElementById('update-status-msg');
+  const btnCloseUpdateX = document.getElementById('btn-close-update-x');
+  const btnUpdateLater = document.getElementById('btn-update-later');
+  const btnUpdateDownload = document.getElementById('btn-update-download');
+  const btnUpdateOpenPortal = document.getElementById('btn-update-open-portal');
+
   let qrStream = null;
   let qrScanRaf = null;
   let hasCapturedFormPassword = false;
+  let latestUpdateInfo = null;
 
   const watermarkPrefs = {
     studentName: '',
@@ -444,6 +462,10 @@
 
   // --- Start Exam ---
   async function launchExam(rawUrl) {
+    if (latestUpdateInfo && latestUpdateInfo.hasUpdate && latestUpdateInfo.forceUpdate) {
+      showUpdateModal(latestUpdateInfo);
+      return;
+    }
     urlErrorText.classList.add('hidden');
     const res = await api.startExam(rawUrl);
     if (!res.ok) {
@@ -837,4 +859,103 @@
   document.getElementById('btn-ack-violation').addEventListener('click', () => {
     closeModal(modalViolation);
   });
+
+  // --- App Auto-Update Notification & Downloader ---
+  function showUpdateModal(info) {
+    latestUpdateInfo = info;
+    const isForced = Boolean(info.forceUpdate);
+    updateModalTitle.textContent = isForced
+      ? '⚠️ Pembaruan Wajib Diperlukan'
+      : `🔔 Pembaruan Tersedia (v${info.remoteVersionName})`;
+    updateVersionSummary.textContent = `Versi terpasang: v${info.localVersionName} (Build ${info.localVersionCode}) → Versi terbaru: v${info.remoteVersionName} (Build ${info.remoteVersionCode})`;
+    updateReleaseNotes.textContent = info.releaseNotes || '';
+    updateStatusMsg.classList.add('hidden');
+    updateProgressWrap.classList.add('hidden');
+    btnCloseUpdateX.classList.toggle('hidden', isForced);
+    btnUpdateLater.classList.toggle('hidden', isForced);
+    openModal(modalUpdate);
+  }
+
+  async function runUpdateCheck(manual = false) {
+    try {
+      const localMeta = await api.getLocalVersion();
+      if (localMeta && localMeta.versionName) {
+        appVersionLabel.textContent = `Versi Desktop v${localMeta.versionName} (Build ${localMeta.versionCode}) • Watermark + Anti Screenshot Aktif`;
+      }
+      const res = await api.checkForUpdate();
+      if (!res.ok) {
+        if (manual) {
+          alert(`Gagal memeriksa pembaruan: ${res.error || 'Periksa koneksi internet.'}`);
+        }
+        return;
+      }
+      if (res.hasUpdate) {
+        latestUpdateInfo = res;
+        updateBannerTitle.textContent = `🔔 Versi Baru v${res.remoteVersionName} Tersedia!`;
+        updateBannerDesc.textContent = res.releaseNotes || 'Segera perbarui aplikasi Exambro Desktop.';
+        updateBanner.classList.remove('hidden');
+        showUpdateModal(res);
+      } else {
+        updateBanner.classList.add('hidden');
+        if (manual) {
+          alert(`Aplikasi Desktop Anda sudah versi terbaru (v${res.localVersionName}).`);
+        }
+      }
+    } catch (_) {}
+  }
+
+  document.getElementById('btn-open-update-modal').addEventListener('click', () => {
+    if (latestUpdateInfo) showUpdateModal(latestUpdateInfo);
+  });
+
+  document.getElementById('btn-manual-check-update').addEventListener('click', () => {
+    runUpdateCheck(true);
+  });
+
+  btnUpdateOpenPortal.addEventListener('click', () => {
+    const portal = (latestUpdateInfo && latestUpdateInfo.portalUrl) || 'https://exambro-9cn.pages.dev';
+    api.openExternalUrl(portal);
+  });
+
+  api.onUpdateProgress(({ receivedBytes, totalBytes, percent }) => {
+    updateProgressWrap.classList.remove('hidden');
+    if (percent !== null) {
+      updateProgressFill.style.width = `${percent}%`;
+      const mbDone = (receivedBytes / (1024 * 1024)).toFixed(1);
+      const mbTotal = (totalBytes / (1024 * 1024)).toFixed(1);
+      updateProgressText.textContent = `Mengunduh: ${percent}% (${mbDone} / ${mbTotal} MB)`;
+    } else {
+      const mbDone = (receivedBytes / (1024 * 1024)).toFixed(1);
+      updateProgressText.textContent = `Mengunduh: ${mbDone} MB...`;
+    }
+  });
+
+  btnUpdateDownload.addEventListener('click', async () => {
+    if (!latestUpdateInfo) return;
+    btnUpdateDownload.disabled = true;
+    btnUpdateDownload.textContent = '⏳ Mengunduh...';
+    updateStatusMsg.classList.add('hidden');
+    updateProgressFill.style.width = '0%';
+    updateProgressWrap.classList.remove('hidden');
+
+    const res = await api.downloadUpdateExe(
+      latestUpdateInfo.downloadUrl,
+      latestUpdateInfo.remoteVersionName
+    );
+    btnUpdateDownload.disabled = false;
+    btnUpdateDownload.textContent = '⬇️ Download .exe Terbaru';
+
+    if (res.ok) {
+      updateProgressFill.style.width = '100%';
+      updateStatusMsg.textContent = `✅ Unduhan selesai! File disimpan & folder dibuka: ${res.filePath}`;
+      updateStatusMsg.className = 'success-text';
+      updateStatusMsg.classList.remove('hidden');
+    } else {
+      updateStatusMsg.textContent = `❌ ${res.error || 'Gagal mengunduh.'} Silakan klik "Portal Web" untuk mengunduh lewat browser.`;
+      updateStatusMsg.className = 'error-text';
+      updateStatusMsg.classList.remove('hidden');
+    }
+  });
+
+  runUpdateCheck(false);
 })();

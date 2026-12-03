@@ -96,8 +96,20 @@
         </button>
       </section>
 
+      <!-- Update Available Banner -->
+      <section id="update-banner" class="update-banner hidden">
+        <div class="update-banner-text">
+          <strong id="update-banner-title">🔔 Pembaruan Aplikasi Tersedia!</strong>
+          <p id="update-banner-desc" class="muted"></p>
+        </div>
+        <button id="btn-open-update-modal" type="button" class="btn btn-primary">
+          ⬇️ Lihat & Unduh Update
+        </button>
+      </section>
+
       <footer class="dashboard-footer">
-        <span>Versi Desktop Windows • Watermark Logo Alkhairaat + Anti Screenshot Aktif</span>
+        <span id="app-version-label">Versi Desktop Windows • Watermark Logo Alkhairaat + Anti Screenshot Aktif</span>
+        <button id="btn-manual-check-update" type="button" class="btn-link">🔄 Cek Pembaruan</button>
       </footer>
     </div>
   </div>
@@ -334,6 +346,32 @@
         <button id="btn-ack-violation" type="button" class="btn btn-primary full-width">
           Saya Mengerti & Kembali ke Ujian
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: APP UPDATE -->
+  <div id="modal-update" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="update-modal-title">🔔 Pembaruan Aplikasi Desktop</h3>
+        <button id="btn-close-update-x" type="button" class="btn-close-modal" data-close="modal-update">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="update-version-summary" class="small-note"></p>
+        <div id="update-release-notes" class="guide-list muted small-note"></div>
+        <div id="update-progress-wrap" class="hidden">
+          <div class="progress-bar-bg">
+            <div id="update-progress-fill" class="progress-bar-fill"></div>
+          </div>
+          <p id="update-progress-text" class="small-note muted">Mengunduh pembaruan...</p>
+        </div>
+        <p id="update-status-msg" class="small-note hidden"></p>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-update-later" type="button" class="btn btn-secondary" data-close="modal-update">Nanti</button>
+        <button id="btn-update-open-portal" type="button" class="btn btn-secondary">🌐 Portal Web</button>
+        <button id="btn-update-download" type="button" class="btn btn-primary">⬇️ Download .exe Terbaru</button>
       </div>
     </div>
   </div>

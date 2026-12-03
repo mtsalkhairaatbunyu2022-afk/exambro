@@ -111,3 +111,29 @@ test('anti-copy and form extractor scripts include expected notice lock and toke
   assert.match(extractor, /__EXAMBRO_META__/);
   assert.match(extractor, /matchesPasswordKeyword/);
 });
+
+const { evaluateUpdateResponse, compareSemver } = require('../src/updater');
+
+test('evaluateUpdateResponse detects newer versionCode and extracts windowsExeUrl', () => {
+  const res = evaluateUpdateResponse(
+    { versionCode: 136, versionName: '1.0.36' },
+    {
+      versionCode: 138,
+      versionName: '1.0.38',
+      windowsExeUrl: 'https://github.com/org/repo/releases/download/latest/Exambro-MTs-Bunyu-Windows.exe',
+      releaseNotes: 'Perbaikan watermark & TTS',
+      forceUpdate: true
+    }
+  );
+  assert.equal(res.hasUpdate, true);
+  assert.equal(res.forceUpdate, true);
+  assert.equal(res.remoteVersionName, '1.0.38');
+  assert.match(res.downloadUrl, /Exambro-MTs-Bunyu-Windows\.exe$/);
+
+  const same = evaluateUpdateResponse(
+    { versionCode: 138, versionName: '1.0.38' },
+    { versionCode: 138, versionName: '1.0.38' }
+  );
+  assert.equal(same.hasUpdate, false);
+  assert.equal(compareSemver('1.0.38', '1.0.37'), 1);
+});
