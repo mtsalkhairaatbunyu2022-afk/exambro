@@ -1,0 +1,494 @@
+const crypto = require('crypto');
+
+const DEFAULT_EXIT_PASSWORD = '123456';
+const MIN_PASSWORD_LENGTH = 4;
+
+function sha256(raw) {
+  return crypto.createHash('sha256').update(String(raw || ''), 'utf8').digest('hex');
+}
+
+function normalizeExamUrl(rawInput) {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) {
+    return { valid: false, error: 'Silakan masukkan link ujian terlebih dahulu.' };
+  }
+
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('data:') ||
+    lower.startsWith('file:') ||
+    lower.startsWith('vbscript:')
+  ) {
+    return { valid: false, error: 'Skema link tidak diizinkan demi keamanan ujian.' };
+  }
+
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { valid: false, error: 'Gunakan protokol http:// atau https://.' };
+    }
+    if (!parsed.hostname || parsed.hostname.includes(' ')) {
+      return { valid: false, error: 'Alamat host link ujian tidak valid.' };
+    }
+    return { valid: true, url: parsed.toString() };
+  } catch (_) {
+    return { valid: false, error: 'Format link ujian tidak valid. Contoh: https://forms.gle/...' };
+  }
+}
+
+function verifyProctorPassword(input, savedHash) {
+  const normalized = String(input || '').trim();
+  if (!normalized) return false;
+  const expectedHash = savedHash || sha256(DEFAULT_EXIT_PASSWORD);
+  return sha256(normalized) === expectedHash;
+}
+
+function verifyExamExitInput({
+  input,
+  capturedFormPassword,
+  isExitPasswordEnabled = true,
+  savedHash = null
+}) {
+  if (!isExitPasswordEnabled) return true;
+  const normalizedInput = String(input || '').trim();
+  if (!normalizedInput) return false;
+
+  const normalizedFormPassword = String(capturedFormPassword || '').trim();
+  if (normalizedFormPassword.length > 0) {
+    return normalizedInput === normalizedFormPassword;
+  }
+
+  return verifyProctorPassword(normalizedInput, savedHash);
+}
+
+function updateExitPassword({ currentPassword, newPassword, confirmPassword, savedHash = null }) {
+  if (!verifyProctorPassword(currentPassword, savedHash)) {
+    return { ok: false, reason: 'WRONG_CURRENT' };
+  }
+  const trimmedNew = String(newPassword || '').trim();
+  const trimmedConfirm = String(confirmPassword || '').trim();
+  if (trimmedNew.length < MIN_PASSWORD_LENGTH) {
+    return { ok: false, reason: 'TOO_SHORT' };
+  }
+  if (trimmedNew !== trimmedConfirm) {
+    return { ok: false, reason: 'MISMATCH' };
+  }
+  return { ok: true, hash: sha256(trimmedNew) };
+}
+
+function isBlockedNavigationUrl(targetUrl, currentUrl = '', hasRenderedExamForm = false) {
+  const rawLower = String(targetUrl || '').toLowerCase();
+  if (!rawLower) return false;
+
+  let host = '';
+  try {
+    host = new URL(targetUrl).hostname.toLowerCase();
+  } catch (_) {
+    host = '';
+  }
+
+  if (
+    rawLower.startsWith('javascript:') ||
+    rawLower.startsWith('file:') ||
+    rawLower.startsWith('data:')
+  ) {
+    return true;
+  }
+
+  if (host.includes('support.google.com') || host.includes('policies.google.com')) {
+    return true;
+  }
+
+  if (
+    rawLower.includes('google.com/url') &&
+    (rawLower.includes('accounts.google.com') ||
+      rawLower.includes('support.google.com') ||
+      rawLower.includes('policies.google.com'))
+  ) {
+    return true;
+  }
+
+  if (host.includes('accounts.google.com')) {
+    const isOnForm = String(currentUrl || '').toLowerCase().includes('docs.google.com/forms');
+    if (hasRenderedExamForm || isOnForm) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function isBlockedExamShortcut(input) {
+  if (!input || !input.type) {
+    // allow missing type in unit tests
+  }
+  const key = String(input?.key || '').toLowerCase();
+  const code = String(input?.code || '').toLowerCase();
+  const ctrl = Boolean(input?.control);
+  const meta = Boolean(input?.meta);
+  const alt = Boolean(input?.alt);
+  const shift = Boolean(input?.shift);
+
+  if (key === 'f12' || key === 'f11' || key === 'escape' || key === 'printscreen' || code === 'printscreen') {
+    return true;
+  }
+  if (meta) {
+    return true;
+  }
+  if (alt && (key === 'f4' || key === 'tab' || key === 'escape')) {
+    return true;
+  }
+  if (ctrl && (key === 'c' || key === 'x' || key === 'v' || key === 'a' || key === 'p' || key === 's' || key === 'u' || key === 'w' || key === 't' || key === 'n')) {
+    return true;
+  }
+  if (ctrl && shift && (key === 'i' || key === 'j' || key === 'c' || key === 'k')) {
+    return true;
+  }
+  return false;
+}
+
+function getAntiCopyScript() {
+  return `
+    (function() {
+      function isProtectedText(text) {
+        if (!text) return false;
+        var t = text.replace(/\\s+/g, ' ').trim();
+        return t === 'login ke google' ||
+          t === 'sign in to google' ||
+          t === 'pelajari lebih lanjut' ||
+          t === 'learn more' ||
+          t.indexOf('login ke google') !== -1 ||
+          t.indexOf('sign in to google') !== -1 ||
+          t.indexOf('pelajari lebih lanjut') !== -1 ||
+          t.indexOf('learn more') !== -1;
+      }
+
+      function isProtectedNoticeLink(el) {
+        if (!el || el.nodeType !== 1) return false;
+        if (el.getAttribute && el.getAttribute('data-exambro-locked-link') === 'true') {
+          return true;
+        }
+        var href = (el.getAttribute && (el.getAttribute('href') || el.getAttribute('data-orig-href') || '')) || '';
+        var hrefLower = href.toLowerCase();
+        if (hrefLower.indexOf('accounts.google.com') !== -1 ||
+            hrefLower.indexOf('support.google.com') !== -1 ||
+            hrefLower.indexOf('policies.google.com') !== -1) {
+          return true;
+        }
+        if (el.querySelector && el.querySelector('input, textarea, [role="listitem"], [role="radiogroup"], [role="listbox"]')) {
+          return false;
+        }
+        var text = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+        return text.length > 0 && text.length <= 160 && isProtectedText(text);
+      }
+
+      function neutralizeElement(el) {
+        if (!el || el.nodeType !== 1) return;
+        if (el.querySelector && el.querySelector('input, textarea, [role="listitem"], [role="radiogroup"], [role="listbox"]')) {
+          return;
+        }
+        try {
+          if (el.tagName && el.tagName.toUpperCase() === 'A') {
+            if (el.hasAttribute('href') && el.getAttribute('href') !== 'javascript:void(0)') {
+              el.setAttribute('data-orig-href', el.getAttribute('href'));
+              el.setAttribute('href', 'javascript:void(0)');
+            }
+          }
+          el.setAttribute('data-exambro-locked-link', 'true');
+          el.setAttribute('tabindex', '-1');
+          el.setAttribute('aria-disabled', 'true');
+          el.style.setProperty('pointer-events', 'none', 'important');
+          el.style.setProperty('cursor', 'default', 'important');
+          if (el.hasAttribute('jsaction')) el.removeAttribute('jsaction');
+          if (el.hasAttribute('target')) el.removeAttribute('target');
+          if (el.hasAttribute('role')) el.removeAttribute('role');
+          el.onclick = function(ev) {
+            if (ev) {
+              ev.preventDefault();
+              if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+              ev.stopPropagation();
+            }
+            return false;
+          };
+        } catch (_) {}
+      }
+
+      function lockNoticeLinks(doc) {
+        if (!doc) return;
+        try {
+          var candidates = doc.querySelectorAll('a, [role="link"], [role="button"], span, div, p');
+          for (var i = 0; i < candidates.length; i++) {
+            var el = candidates[i];
+            if (isProtectedNoticeLink(el)) {
+              if (el.tagName && (el.tagName.toUpperCase() === 'DIV' || el.tagName.toUpperCase() === 'SECTION')) {
+                var txt = (el.innerText || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                if (txt.length > 160) continue;
+              }
+              neutralizeElement(el);
+              if (el.querySelectorAll) {
+                var inner = el.querySelectorAll('*');
+                for (var j = 0; j < inner.length; j++) {
+                  neutralizeElement(inner[j]);
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      function findLockedAncestor(node) {
+        var cur = node;
+        var depth = 0;
+        while (cur && depth < 6) {
+          if (cur.nodeType === 1 && isProtectedNoticeLink(cur)) {
+            return cur;
+          }
+          cur = cur.parentNode;
+          depth++;
+        }
+        return null;
+      }
+
+      function applyAntiCopyToDoc(doc) {
+        if (!doc) return;
+        try {
+          if (!doc.getElementById('exambro-anticopy-style')) {
+            var style = doc.createElement('style');
+            style.id = 'exambro-anticopy-style';
+            style.innerHTML = 'html, body, *, *::before, *::after { -webkit-user-select: none !important; user-select: none !important; } input, textarea, [contenteditable="true"] { -webkit-user-select: text !important; user-select: text !important; } a[href*="accounts.google.com"], a[href*="support.google.com"], a[href*="policies.google.com"], [data-exambro-locked-link="true"], [data-exambro-locked-link="true"] * { pointer-events: none !important; cursor: default !important; }';
+            var target = doc.head || doc.documentElement;
+            if (target) target.appendChild(style);
+          }
+          lockNoticeLinks(doc);
+
+          var win = doc.defaultView || window;
+          if (win && !win.__exambroOpenPatched) {
+            win.__exambroOpenPatched = true;
+            var origOpen = win.open;
+            win.open = function(openUrl) {
+              var u = (openUrl || '').toString().toLowerCase();
+              if (u.indexOf('accounts.google.com') !== -1 ||
+                  u.indexOf('support.google.com') !== -1 ||
+                  u.indexOf('policies.google.com') !== -1) {
+                return null;
+              }
+              return origOpen ? origOpen.apply(win, arguments) : null;
+            };
+          }
+
+          if (!doc.__exambroAntiCopyAttached) {
+            doc.__exambroAntiCopyAttached = true;
+            var blockEvent = function(e) {
+              e.preventDefault();
+              e.stopPropagation();
+              return false;
+            };
+            var blockLockedLinkEvent = function(e) {
+              if (findLockedAncestor(e.target)) {
+                e.preventDefault();
+                if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+                e.stopPropagation();
+                return false;
+              }
+            };
+            var evtTarget = win || doc;
+            var lockedEvents = ['click', 'auxclick', 'dblclick', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'keydown'];
+            for (var k = 0; k < lockedEvents.length; k++) {
+              evtTarget.addEventListener(lockedEvents[k], blockLockedLinkEvent, true);
+              doc.addEventListener(lockedEvents[k], blockLockedLinkEvent, true);
+            }
+            doc.addEventListener('copy', blockEvent, true);
+            doc.addEventListener('cut', blockEvent, true);
+            doc.addEventListener('paste', blockEvent, true);
+            doc.addEventListener('contextmenu', blockEvent, true);
+            doc.addEventListener('dragstart', blockEvent, true);
+            doc.addEventListener('selectstart', function(e) {
+              var el = e.target;
+              var tag = el && el.tagName ? el.tagName.toUpperCase() : '';
+              var editable = el && el.isContentEditable;
+              if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !editable) {
+                e.preventDefault();
+                e.stopPropagation();
+                return false;
+              }
+            }, true);
+          }
+        } catch (_) {}
+      }
+
+      applyAntiCopyToDoc(document);
+
+      if (!window.__exambroNoticeObserverInstalled && typeof MutationObserver !== 'undefined') {
+        window.__exambroNoticeObserverInstalled = true;
+        var lockTimer = null;
+        var observer = new MutationObserver(function() {
+          if (lockTimer) return;
+          lockTimer = setTimeout(function() {
+            lockTimer = null;
+            applyAntiCopyToDoc(document);
+          }, 160);
+        });
+        var root = document.documentElement || document.body;
+        if (root) {
+          observer.observe(root, { childList: true, subtree: true });
+        }
+      }
+    })();
+  `;
+}
+
+function getFormExtractorScript() {
+  return `
+    (function() {
+      function matchesPasswordKeyword(text) {
+        if (!text) return false;
+        var t = text.replace(/\\s+/g, ' ').trim().toLowerCase();
+        return t.indexOf('password') !== -1 ||
+          t.indexOf('pasword') !== -1 ||
+          t.indexOf('passcode') !== -1 ||
+          t.indexOf('kata sandi') !== -1 ||
+          t.indexOf('sandi') !== -1 ||
+          t.indexOf('token') !== -1 ||
+          t.indexOf('kode ujian') !== -1 ||
+          t.indexOf('kode akses') !== -1 ||
+          t.indexOf('kode masuk') !== -1 ||
+          t.indexOf('kode soal') !== -1 ||
+          t.indexOf('pin ujian') !== -1 ||
+          t.indexOf('pin akses') !== -1;
+      }
+
+      function emitMeta(type, value) {
+        try {
+          console.debug('__EXAMBRO_META__:' + JSON.stringify({ type: type, value: value }));
+        } catch (_) {}
+      }
+
+      function notifyName(val) {
+        var t = (val || '').trim();
+        if (t && window.__exambroLastSentName !== t) {
+          window.__exambroLastSentName = t;
+          emitMeta('studentName', t);
+        }
+      }
+
+      function notifyPassword(val) {
+        var t = (val || '').trim();
+        if (t && t.length <= 40 && window.__exambroLastSentPwd !== t) {
+          window.__exambroLastSentPwd = t;
+          emitMeta('formPassword', t);
+        }
+      }
+
+      function extractFormFields() {
+        var nameSent = false;
+        var passwordSent = false;
+        var items = document.querySelectorAll('div[role="listitem"], div[data-params], div[role="list"] > div');
+        for (var i = 0; i < items.length; i++) {
+          var item = items[i];
+          var headingEl = item.querySelector('[role="heading"], .M7eMe, .HoXoMd');
+          var headingText = headingEl ? (headingEl.innerText || headingEl.textContent || '') : '';
+          var rawItemText = (item.innerText || item.textContent || '');
+          var titleText = (headingText || rawItemText).replace(/\\s+/g, ' ').trim().toLowerCase();
+          var textInput = item.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea');
+          var inputHint = textInput ? ((textInput.getAttribute('aria-label') || '') + ' ' + (textInput.getAttribute('placeholder') || '')).toLowerCase() : '';
+
+          if (!passwordSent && !item.querySelector('div[role="radio"], div[role="checkbox"]')) {
+            var isPasswordTitle = (titleText.length > 0 && titleText.length <= 80 && matchesPasswordKeyword(titleText)) ||
+              matchesPasswordKeyword(inputHint);
+            if (isPasswordTitle) {
+              var pwdVal = '';
+              if (textInput && textInput.value && textInput.value.trim() !== '') {
+                pwdVal = textInput.value.trim();
+              } else {
+                var pwdOpt = item.querySelector('div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"]');
+                if (pwdOpt) {
+                  var optVal = pwdOpt.getAttribute('data-value') || pwdOpt.innerText || '';
+                  if (optVal && optVal.trim() !== '' && optVal.toLowerCase().indexOf('pilih') === -1) {
+                    pwdVal = optVal.trim();
+                  }
+                } else {
+                  var pwdCombo = item.querySelector('div[role="combobox"]');
+                  if (pwdCombo && pwdCombo.innerText && pwdCombo.innerText.trim() !== '' && pwdCombo.innerText.toLowerCase().indexOf('pilih') === -1) {
+                    pwdVal = pwdCombo.innerText.trim();
+                  }
+                }
+              }
+              if (pwdVal.length > 0 && pwdVal.length <= 40) {
+                notifyPassword(pwdVal);
+                passwordSent = true;
+              }
+            }
+          }
+
+          if (!nameSent && (titleText.indexOf('nama') !== -1 || titleText.indexOf('siswa') !== -1 || titleText.indexOf('peserta') !== -1)) {
+            if (textInput && textInput.value && textInput.value.trim() !== '') {
+              notifyName(textInput.value);
+              nameSent = true;
+              continue;
+            }
+            var radio = item.querySelector('div[role="radio"][aria-checked="true"]');
+            if (radio) {
+              var rVal = radio.getAttribute('data-value') || radio.innerText;
+              if (rVal && rVal.trim() !== '') {
+                notifyName(rVal);
+                nameSent = true;
+                continue;
+              }
+            }
+            var option = item.querySelector('div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"]');
+            if (option) {
+              var oVal = option.getAttribute('data-value') || option.innerText;
+              if (oVal && oVal.trim() !== '' && oVal.toLowerCase().indexOf('pilih') === -1) {
+                notifyName(oVal);
+                nameSent = true;
+                continue;
+              }
+            }
+            var combobox = item.querySelector('div[role="combobox"]');
+            if (combobox) {
+              var cVal = combobox.innerText;
+              if (cVal && cVal.trim() !== '' && cVal.toLowerCase().indexOf('pilih') === -1) {
+                notifyName(cVal);
+                nameSent = true;
+                continue;
+              }
+            }
+          }
+        }
+
+        if (!passwordSent) {
+          var directPwd = document.querySelector('input[type="password"], input[name*="pass" i], input[name*="token" i], input[id*="pass" i], input[id*="token" i]');
+          if (directPwd && directPwd.value) {
+            notifyPassword(directPwd.value);
+          }
+        }
+      }
+
+      extractFormFields();
+      if (!window.__exambroFieldExtractorInstalled) {
+        window.__exambroFieldExtractorInstalled = true;
+        document.addEventListener('input', extractFormFields, true);
+        document.addEventListener('change', extractFormFields, true);
+        document.addEventListener('keyup', extractFormFields, true);
+        document.addEventListener('click', extractFormFields, true);
+        setInterval(extractFormFields, 1000);
+      }
+    })();
+  `;
+}
+
+module.exports = {
+  DEFAULT_EXIT_PASSWORD,
+  MIN_PASSWORD_LENGTH,
+  sha256,
+  normalizeExamUrl,
+  verifyProctorPassword,
+  verifyExamExitInput,
+  updateExitPassword,
+  isBlockedNavigationUrl,
+  isBlockedExamShortcut,
+  getAntiCopyScript,
+  getFormExtractorScript
+};

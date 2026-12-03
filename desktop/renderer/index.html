@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:;" />
+  <title>Exambro MTs Alkhairaat Bunyu - Desktop</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- DASHBOARD VIEW -->
+  <div id="dashboard-view" class="dashboard-shell">
+    <div class="dashboard-container">
+      <!-- School Header Banner -->
+      <header class="school-banner">
+        <img src="../assets/logo_kemenag.png" alt="Logo Kemenag" class="banner-logo" />
+        <div class="banner-center">
+          <h1 class="school-title">MTs ALKHAIRAAT BUNYU</h1>
+          <p class="school-subtitle">EXAMBRO CBT DESKTOP • WINDOWS</p>
+          <div class="status-pills">
+            <span id="network-badge" class="pill pill-online">● TERHUBUNG ONLINE</span>
+            <span id="lock-badge" class="pill pill-shield">🔒 PASSWORD EXIT AKTIF</span>
+          </div>
+        </div>
+        <img src="../assets/logo_alkhairaat.jpg" alt="Logo Alkhairaat" class="banner-logo banner-logo-circle" />
+      </header>
+
+      <!-- 3D Glossy Marquee Ribbon -->
+      <div class="marquee-ribbon" aria-hidden="true">
+        <div class="marquee-track">
+          <span>★ CBT MTs Bunyu ★</span>
+          <span>★ Ujian Aman Anti-Curang Desktop ★</span>
+          <span>★ MTs Alkhairaat Bunyu ★</span>
+          <span>★ CBT MTs Bunyu ★</span>
+        </div>
+      </div>
+
+      <!-- Quick Input URL Card -->
+      <section class="url-entry-card">
+        <div class="card-heading-row">
+          <div>
+            <h2>Masuk Ruang Ujian</h2>
+            <p class="muted">Masukkan link soal Google Form / CBT atau tempel dari clipboard.</p>
+          </div>
+          <button id="btn-paste-url" type="button" class="btn btn-secondary" title="Tempel URL dari Clipboard">
+            📋 Tempel Link
+          </button>
+        </div>
+
+        <form id="exam-url-form" class="url-form">
+          <input
+            id="exam-url-input"
+            type="text"
+            placeholder="https://forms.gle/... atau https://docs.google.com/forms/..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" class="btn btn-primary btn-start">
+            ▶ Mulai Ujian Aman
+          </button>
+        </form>
+        <p id="url-error-text" class="error-text hidden"></p>
+      </section>
+
+      <!-- 4-Card Feature Grid (Matches Android Dashboard) -->
+      <section class="feature-grid">
+        <button id="card-qr-scanner" type="button" class="feature-card">
+          <div class="feature-icon icon-green">📷</div>
+          <h3>Scan QR Soal</h3>
+          <p>Pindai QR code dari kamera laptop atau pilih file gambar QR.</p>
+        </button>
+
+        <button id="card-device-check" type="button" class="feature-card">
+          <div class="feature-icon icon-gold">🛡️</div>
+          <h3>Cek Keamanan PC</h3>
+          <p>Periksa koneksi, monitor ganda, dan kunci layar kiosk Windows.</p>
+        </button>
+
+        <button id="card-proctor-lock" type="button" class="feature-card">
+          <div class="feature-icon icon-emerald">🔐</div>
+          <h3>Password Pengawas</h3>
+          <p>Atur atau ubah password cadangan pengawas (default: 123456).</p>
+        </button>
+
+        <button id="card-guide" type="button" class="feature-card">
+          <div class="feature-icon icon-blue">📘</div>
+          <h3>Panduan Ujian</h3>
+          <p>Tata tertib ujian mode desktop dan cara keluar setelah selesai.</p>
+        </button>
+      </section>
+
+      <footer class="dashboard-footer">
+        <span>Versi Desktop Windows • Watermark Logo Alkhairaat + Anti Screenshot Aktif</span>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ACTIVE EXAM KIOSK VIEW -->
+  <div id="exam-view" class="exam-shell hidden">
+    <webview
+      id="exam-webview"
+      src="about:blank"
+      partition="persist:exam"
+    ></webview>
+
+    <!-- Edge-safe Transparent Enhanced Alkhairaat Watermark -->
+    <div id="logo-watermark-layer" class="watermark-layer" aria-hidden="true">
+      <canvas id="logo-watermark-canvas" class="logo-watermark-canvas"></canvas>
+    </div>
+
+    <!-- Running Student Name Watermark -->
+    <div id="name-watermark-layer" class="name-watermark-layer hidden" aria-hidden="true">
+      <div id="name-watermark-text" class="name-watermark-text"></div>
+    </div>
+
+    <!-- Floating Corner Action Buttons -->
+    <button
+      id="btn-exam-settings"
+      type="button"
+      class="exam-corner-btn exam-corner-left"
+      title="Pengaturan Display & Refresh"
+      aria-label="Pengaturan Display"
+    >
+      ⚙️
+    </button>
+
+    <button
+      id="btn-exam-exit"
+      type="button"
+      class="exam-corner-btn exam-corner-right"
+      title="Keluar Ujian"
+      aria-label="Exit Ujian"
+    >
+      ➜
+    </button>
+  </div>
+
+  <!-- MODAL: QR SCANNER (WEBCAM + IMAGE FILE) -->
+  <div id="modal-qr" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Scan QR Link Ujian</h3>
+        <button type="button" class="btn-close-modal" data-close="modal-qr">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="qr-preview-box">
+          <video id="qr-video" autoplay playsinline muted></video>
+          <div id="qr-camera-status" class="qr-status">Menunggu akses kamera...</div>
+        </div>
+        <canvas id="qr-capture-canvas" class="hidden"></canvas>
+        <div class="qr-actions">
+          <label class="btn btn-secondary file-label">
+            🖼️ Pilih Gambar QR
+            <input id="qr-file-input" type="file" accept="image/*" class="hidden" />
+          </label>
+          <button id="btn-qr-retry-cam" type="button" class="btn btn-secondary">🔄 Ulangi Kamera</button>
+        </div>
+        <p id="qr-result-msg" class="muted small-note"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: DEVICE CHECK -->
+  <div id="modal-device" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Hasil Pemeriksaan Perangkat Desktop</h3>
+        <button type="button" class="btn-close-modal" data-close="modal-device">✕</button>
+      </div>
+      <div id="device-check-body" class="modal-body">
+        Memeriksa...
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close="modal-device">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PROCTOR EXIT PASSWORD CONFIG -->
+  <div id="modal-proctor" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Pengaturan Password Pengawas</h3>
+        <button type="button" class="btn-close-modal" data-close="modal-proctor">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted small-note">
+          Jika Google Form memiliki kolom Token/Password (mis. VII-1), keluar ujian wajib memakai password tersebut. Password pengawas dipakai sebagai cadangan bila form tanpa token.
+        </p>
+        <div class="field-group">
+          <label for="proctor-current">Password Pengawas Saat Ini</label>
+          <input id="proctor-current" type="password" placeholder="Default: 123456" />
+        </div>
+        <div class="toggle-row">
+          <span>Wajibkan Password saat Keluar Ujian</span>
+          <input id="proctor-enabled-toggle" type="checkbox" checked />
+        </div>
+        <hr class="divider" />
+        <div class="field-group">
+          <label for="proctor-new">Password Baru (min. 4 karakter)</label>
+          <input id="proctor-new" type="password" placeholder="Kosongkan jika hanya ubah status" />
+        </div>
+        <div class="field-group">
+          <label for="proctor-confirm">Konfirmasi Password Baru</label>
+          <input id="proctor-confirm" type="password" placeholder="Ulangi password baru" />
+        </div>
+        <p id="proctor-feedback" class="small-note hidden"></p>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-proctor-toggle" type="button" class="btn btn-secondary">Simpan Status Kunci</button>
+        <button id="btn-proctor-save-pwd" type="button" class="btn btn-primary">Simpan Password Baru</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: GUIDE -->
+  <div id="modal-guide" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Panduan Exambro Desktop</h3>
+        <button type="button" class="btn-close-modal" data-close="modal-guide">✕</button>
+      </div>
+      <div class="modal-body guide-list">
+        <p>1. Tempel atau masukkan link ujian Google Form / CBT lalu tekan <strong>Mulai Ujian Aman</strong>.</p>
+        <p>2. Layar akan terkunci otomatis dalam mode fullscreen kiosk dan anti-screenshot aktif.</p>
+        <p>3. Dilarang menekan Alt+Tab, tombol Windows, atau pindah jendela lain; pelanggaran akan tercatat dan memicu peringatan suara.</p>
+        <p>4. Untuk keluar setelah mengirim jawaban, klik ikon panah merah di pojok kanan atas lalu masukkan <strong>Password/Token Google Form</strong> (atau Password Pengawas).</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close="modal-guide">Mengerti</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EXAM DISPLAY SETTINGS -->
+  <div id="modal-exam-settings" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Pengaturan Layar Ujian</h3>
+        <button type="button" class="btn-close-modal" data-close="modal-exam-settings">✕</button>
+      </div>
+      <div class="modal-body">
+        <button id="btn-reload-exam" type="button" class="btn btn-secondary full-width">
+          🔄 Muat Ulang Halaman Soal
+        </button>
+        <hr class="divider" />
+        <div class="field-group">
+          <label for="setting-student-name">Nama Siswa (Watermark Berjalan)</label>
+          <input id="setting-student-name" type="text" placeholder="Otomatis dari form atau ketik nama" />
+        </div>
+        <div class="chip-section">
+          <label>Transparansi Watermark Logo Alkhairaat:</label>
+          <div class="chip-row" data-group="logoOpacity">
+            <button type="button" class="chip" data-val="0.09">Tipis (9%)</button>
+            <button type="button" class="chip active" data-val="0.13">Sedang (13%)</button>
+            <button type="button" class="chip" data-val="0.18">Jelas (18%)</button>
+          </div>
+        </div>
+        <div class="chip-section">
+          <label>Transparansi Watermark Nama:</label>
+          <div class="chip-row" data-group="nameOpacity">
+            <button type="button" class="chip" data-val="0.12">Tipis (12%)</button>
+            <button type="button" class="chip active" data-val="0.20">Sedang (20%)</button>
+            <button type="button" class="chip" data-val="0.35">Jelas (35%)</button>
+          </div>
+        </div>
+        <div class="chip-section">
+          <label>Kecepatan Running Text:</label>
+          <div class="chip-row" data-group="speedSec">
+            <button type="button" class="chip" data-val="16">Lambat</button>
+            <button type="button" class="chip active" data-val="12">Sedang</button>
+            <button type="button" class="chip" data-val="8">Cepat</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close="modal-exam-settings">Selesai</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EXIT EXAM PASSWORD -->
+  <div id="modal-exit-exam" class="modal-backdrop hidden">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h3>Konfirmasi Keluar Ujian</h3>
+        <button type="button" class="btn-close-modal" data-close="modal-exit-exam">✕</button>
+      </div>
+      <form id="exit-exam-form" class="modal-body">
+        <p id="exit-hint-text" class="muted small-note">
+          Masukkan Password / Token Ujian dari Google Form atau Password Pengawas untuk mengakhiri sesi.
+        </p>
+        <div class="field-group">
+          <label for="exit-password-input">Password / Token Keluar</label>
+          <input id="exit-password-input" type="password" placeholder="Ketik password..." autocomplete="off" />
+        </div>
+        <p id="exit-error-text" class="error-text hidden"></p>
+        <div class="modal-footer modal-footer-inline">
+          <button type="button" class="btn btn-secondary" data-close="modal-exit-exam">Batal</button>
+          <button type="submit" class="btn btn-danger">Keluar Ujian</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: VIOLATION WARNING -->
+  <div id="modal-violation" class="modal-backdrop hidden">
+    <div class="modal-card modal-warning">
+      <div class="modal-header">
+        <h3 id="violation-title">⚠️ Peringatan Pelanggaran</h3>
+      </div>
+      <div class="modal-body">
+        <p>Anda terdeteksi keluar dari layar ujian atau mencoba tindakan tidak diizinkan!</p>
+        <p id="violation-reason" class="violation-reason-box"></p>
+        <p class="muted small-note">Harap tetap fokus di jendela ujian sampai selesai.</p>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-ack-violation" type="button" class="btn btn-primary full-width">
+          Saya Mengerti & Kembali ke Ujian
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../node_modules/jsqr/dist/jsQR.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

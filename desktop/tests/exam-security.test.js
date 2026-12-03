@@ -1,0 +1,113 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  DEFAULT_EXIT_PASSWORD,
+  sha256,
+  normalizeExamUrl,
+  verifyProctorPassword,
+  verifyExamExitInput,
+  updateExitPassword,
+  isBlockedNavigationUrl,
+  isBlockedExamShortcut,
+  getAntiCopyScript,
+  getFormExtractorScript
+} = require('../src/exam-security');
+
+test('normalizeExamUrl adds https scheme and blocks unsafe schemes', () => {
+  const auto = normalizeExamUrl('forms.gle/abc123');
+  assert.equal(auto.valid, true);
+  assert.equal(auto.url, 'https://forms.gle/abc123');
+
+  const jsScheme = normalizeExamUrl('javascript:alert(1)');
+  assert.equal(jsScheme.valid, false);
+
+  const empty = normalizeExamUrl('   ');
+  assert.equal(empty.valid, false);
+});
+
+test('verifyExamExitInput uses captured Google Form password when present and proctor fallback otherwise', () => {
+  // Captured form password (e.g. VII-1) takes precedence
+  assert.equal(
+    verifyExamExitInput({
+      input: 'VII-1',
+      capturedFormPassword: 'VII-1',
+      isExitPasswordEnabled: true,
+      savedHash: null
+    }),
+    true
+  );
+  assert.equal(
+    verifyExamExitInput({
+      input: DEFAULT_EXIT_PASSWORD,
+      capturedFormPassword: 'VII-1',
+      isExitPasswordEnabled: true,
+      savedHash: null
+    }),
+    false
+  );
+
+  // Without captured form password, proctor password (default 123456 or custom hash) works
+  assert.equal(
+    verifyExamExitInput({
+      input: '123456',
+      capturedFormPassword: '',
+      isExitPasswordEnabled: true,
+      savedHash: null
+    }),
+    true
+  );
+});
+
+test('updateExitPassword validates current password, min length, and confirmation', () => {
+  const wrongCurrent = updateExitPassword({
+    currentPassword: 'wrong',
+    newPassword: 'abcd',
+    confirmPassword: 'abcd',
+    savedHash: null
+  });
+  assert.equal(wrongCurrent.ok, false);
+  assert.equal(wrongCurrent.reason, 'WRONG_CURRENT');
+
+  const updated = updateExitPassword({
+    currentPassword: DEFAULT_EXIT_PASSWORD,
+    newPassword: 'ujian2026',
+    confirmPassword: 'ujian2026',
+    savedHash: null
+  });
+  assert.equal(updated.ok, true);
+  assert.equal(updated.hash, sha256('ujian2026'));
+  assert.equal(verifyProctorPassword('ujian2026', updated.hash), true);
+});
+
+test('isBlockedNavigationUrl prevents escaping Google Form into Google support or login pages', () => {
+  assert.equal(
+    isBlockedNavigationUrl('https://support.google.com/docs/answer/123', 'https://docs.google.com/forms/d/e/1/viewform', true),
+    true
+  );
+  assert.equal(
+    isBlockedNavigationUrl('https://accounts.google.com/ServiceLogin', 'https://docs.google.com/forms/d/e/1/viewform', true),
+    true
+  );
+  assert.equal(
+    isBlockedNavigationUrl('https://docs.google.com/forms/d/e/1/formResponse', 'https://docs.google.com/forms/d/e/1/viewform', true),
+    false
+  );
+});
+
+test('isBlockedExamShortcut blocks copy/paste/devtools/escape/printscreen shortcuts', () => {
+  assert.equal(isBlockedExamShortcut({ key: 'c', control: true }), true);
+  assert.equal(isBlockedExamShortcut({ key: 'v', control: true }), true);
+  assert.equal(isBlockedExamShortcut({ key: 'F12' }), true);
+  assert.equal(isBlockedExamShortcut({ key: 'PrintScreen' }), true);
+  assert.equal(isBlockedExamShortcut({ key: 'Escape' }), true);
+  assert.equal(isBlockedExamShortcut({ key: 'a', control: false }), false);
+});
+
+test('anti-copy and form extractor scripts include expected notice lock and token extractor markers', () => {
+  const antiCopy = getAntiCopyScript();
+  const extractor = getFormExtractorScript();
+  assert.match(antiCopy, /login ke google/);
+  assert.match(antiCopy, /pelajari lebih lanjut/);
+  assert.match(extractor, /__EXAMBRO_META__/);
+  assert.match(extractor, /matchesPasswordKeyword/);
+});

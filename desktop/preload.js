@@ -1,0 +1,34 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('exambroDesktop', {
+  normalizeUrl: (rawUrl) => ipcRenderer.invoke('exam:normalize-url', rawUrl),
+  startExam: (url) => ipcRenderer.invoke('exam:start', url),
+  verifyAndExitExam: (passwordInput) => ipcRenderer.invoke('exam:verify-exit', passwordInput),
+  getSecurityConfig: () => ipcRenderer.invoke('security:get-config'),
+  setExitPasswordEnabled: (currentPassword, enabled) =>
+    ipcRenderer.invoke('security:set-enabled', { currentPassword, enabled }),
+  updateExitPassword: (currentPassword, newPassword, confirmPassword) =>
+    ipcRenderer.invoke('security:update-password', {
+      currentPassword,
+      newPassword,
+      confirmPassword
+    }),
+  readClipboard: () => ipcRenderer.invoke('clipboard:read'),
+  clearClipboard: () => ipcRenderer.invoke('clipboard:clear'),
+  checkSystemInfo: () => ipcRenderer.invoke('system:check-info'),
+  onExamViolation: (callback) => {
+    const listener = (_, payload) => callback(payload);
+    ipcRenderer.on('exam:violation', listener);
+    return () => ipcRenderer.removeListener('exam:violation', listener);
+  },
+  onExamMeta: (callback) => {
+    const listener = (_, payload) => callback(payload);
+    ipcRenderer.on('exam:meta', listener);
+    return () => ipcRenderer.removeListener('exam:meta', listener);
+  },
+  onRequestExitDialog: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('exam:request-exit-dialog', listener);
+    return () => ipcRenderer.removeListener('exam:request-exit-dialog', listener);
+  }
+});

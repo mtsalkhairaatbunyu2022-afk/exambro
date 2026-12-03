@@ -210,3 +210,47 @@ jobs:
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-desktop-windows:
+    needs: build-and-sync-pages
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Desktop dependencies
+        working-directory: desktop
+        run: npm install
+
+      - name: Run Desktop security tests
+        working-directory: desktop
+        run: npm test
+
+      - name: Build Windows Portable EXE
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run build:win
+
+      - name: Upload Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Exambro-MTs-Bunyu-Windows
+          path: desktop/dist/Exambro-MTs-Bunyu-Windows.exe
+          if-no-files-found: error
+
+      - name: Attach Windows EXE to GitHub Release (latest)
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          files: desktop/dist/Exambro-MTs-Bunyu-Windows.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
