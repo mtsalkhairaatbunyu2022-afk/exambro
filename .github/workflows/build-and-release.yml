@@ -140,6 +140,8 @@ jobs:
           version_code = int(os.environ["VERSION_CODE"])
           version_name = os.environ["VERSION_NAME"]
           apk_url = os.environ["APK_URL"]
+          repo_full = os.environ["REPO_FULL"]
+          exe_url = f"https://github.com/{repo_full}/releases/download/latest/Exambro-MTs-Bunyu-Windows.exe"
           notes = os.environ.get("RELEASE_NOTES_VAL", "Pembaruan aplikasi Exambro MTs Bunyu")
           force_update = os.environ.get("FORCE_UPDATE", "false").lower() == "true"
           updated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -148,6 +150,7 @@ jobs:
               "versionCode": version_code,
               "versionName": version_name,
               "apkUrl": apk_url,
+              "windowsExeUrl": exe_url,
               "releaseNotes": notes,
               "forceUpdate": force_update,
               "updatedAt": updated_at
@@ -161,22 +164,30 @@ jobs:
           <head>
             <meta charset="UTF-8" />
             <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-            <title>Exambro MTs Alkhairaat Bunyu - Update Center</title>
+            <title>Exambro MTs Alkhairaat Bunyu - Download Center</title>
             <style>
               body {{ font-family: system-ui, sans-serif; background: #0d1f12; color: #f2f8f3; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; }}
-              .card {{ background: #16301d; border: 1px solid #2e7d32; border-radius: 16px; max-width: 440px; width: 100%; padding: 26px; text-align: center; box-shadow: 0 12px 30px rgba(0,0,0,0.4); }}
-              h1 {{ font-size: 20px; margin-bottom: 8px; color: #7dff6b; }}
-              p {{ font-size: 14px; color: #cbe3cf; line-height: 1.5; }}
-              .badge {{ display: inline-block; background: #1f4b2a; border: 1px solid #4caf50; color: #a5f39c; padding: 4px 12px; border-radius: 99px; font-size: 13px; font-weight: bold; margin-bottom: 12px; }}
-              .btn {{ display: inline-block; margin-top: 16px; background: #2e7d32; color: #fff; text-decoration: none; font-weight: bold; padding: 12px 24px; border-radius: 10px; }}
+              .card {{ background: #16301d; border: 1px solid #2e7d32; border-radius: 16px; max-width: 460px; width: 100%; padding: 26px; text-align: center; box-shadow: 0 12px 30px rgba(0,0,0,0.4); }}
+              h1 {{ font-size: 21px; margin-bottom: 6px; color: #7dff6b; }}
+              .subtitle {{ font-size: 13px; color: #f5c542; font-weight: 600; margin-bottom: 12px; }}
+              p {{ font-size: 14px; color: #cbe3cf; line-height: 1.5; margin-bottom: 16px; }}
+              .badge {{ display: inline-block; background: #1f4b2a; border: 1px solid #4caf50; color: #a5f39c; padding: 4px 12px; border-radius: 99px; font-size: 13px; font-weight: bold; margin-bottom: 14px; }}
+              .btn-group {{ display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }}
+              .btn {{ display: block; background: #2e7d32; color: #fff; text-decoration: none; font-weight: bold; padding: 12px 20px; border-radius: 10px; transition: opacity 0.2s; }}
+              .btn:hover {{ opacity: 0.9; }}
+              .btn-win {{ background: #1565c0; }}
             </style>
           </head>
           <body>
             <div class="card">
               <h1>Exambro MTs Alkhairaat Bunyu</h1>
+              <div class="subtitle">Aplikasi CBT Ujian Aman (Android & Windows PC)</div>
               <div class="badge">Versi Terbaru: v{version_name} (Build {version_code})</div>
               <p>{escaped_notes}</p>
-              <a class="btn" href="{apk_url}">Download APK Terbaru</a>
+              <div class="btn-group">
+                <a class="btn" href="{apk_url}">📱 Download Versi Android (.apk)</a>
+                <a class="btn btn-win" href="{exe_url}">💻 Download Versi Windows PC (.exe)</a>
+              </div>
             </div>
           </body>
           </html>
