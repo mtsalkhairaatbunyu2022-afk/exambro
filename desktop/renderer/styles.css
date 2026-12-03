@@ -166,6 +166,12 @@ body {
   border-radius: 16px;
   padding: 20px;
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.url-entry-card.drag-over {
+  border: 2px dashed var(--accent-bright);
+  background: #1a3f25;
 }
 
 .card-heading-row {
@@ -175,6 +181,12 @@ body {
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 14px;
+}
+
+.heading-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .card-heading-row h2 {

@@ -5,10 +5,13 @@
   const examView = document.getElementById('exam-view');
   const examWebview = document.getElementById('exam-webview');
 
+  const urlEntryCard = document.getElementById('url-entry-card');
   const urlForm = document.getElementById('exam-url-form');
   const urlInput = document.getElementById('exam-url-input');
+  const urlStatusText = document.getElementById('url-status-text');
   const urlErrorText = document.getElementById('url-error-text');
   const btnPasteUrl = document.getElementById('btn-paste-url');
+  const directQrFileInput = document.getElementById('direct-qr-file-input');
 
   const networkBadge = document.getElementById('network-badge');
   const lockBadge = document.getElementById('lock-badge');
@@ -411,35 +414,114 @@
 
   document.getElementById('btn-qr-retry-cam').addEventListener('click', startQrCamera);
 
-  qrFileInput.addEventListener('change', (e) => {
-    const file = e.target.files && e.target.files[0];
+  function tryDecodeQrCanvas(img, targetWidth, targetHeight, pad) {
+    const canvasW = targetWidth + pad * 2;
+    const canvasH = targetHeight + pad * 2;
+    qrCaptureCanvas.width = canvasW;
+    qrCaptureCanvas.height = canvasH;
+    const ctx = qrCaptureCanvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvasW, canvasH);
+    ctx.drawImage(img, pad, pad, targetWidth, targetHeight);
+    const imgData = ctx.getImageData(0, 0, canvasW, canvasH);
+    return window.jsQR(imgData.data, canvasW, canvasH, {
+      inversionAttempts: 'attemptBoth'
+    });
+  }
+
+  function decodeQrFromImageFile(file, onError) {
     if (!file) return;
+    urlErrorText.classList.add('hidden');
+    urlStatusText.classList.add('hidden');
+
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
         if (typeof window.jsQR !== 'function') {
-          qrResultMsg.textContent = 'Modul pembaca QR belum termuat.';
+          onError('Modul pembaca QR belum termuat.');
           return;
         }
-        qrCaptureCanvas.width = img.width;
-        qrCaptureCanvas.height = img.height;
-        const ctx = qrCaptureCanvas.getContext('2d');
-        ctx.drawImage(img, 0, 0);
-        const imgData = ctx.getImageData(0, 0, img.width, img.height);
-        const code = window.jsQR(imgData.data, img.width, img.height);
-        if (code && code.data) {
+
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          onError('Gambar QR tidak valid atau rusak.');
+          return;
+        }
+
+        // Try original with quiet-zone padding, then scaled variants for screenshots/small QRs
+        const attempts = [{ w, h, pad: 24 }];
+        const maxDim = Math.max(w, h);
+        if (maxDim > 1100) {
+          const scale = 960 / maxDim;
+          attempts.push({ w: Math.round(w * scale), h: Math.round(h * scale), pad: 24 });
+        }
+        if (maxDim < 320) {
+          const scale = Math.min(3, Math.ceil(400 / maxDim));
+          attempts.push({ w: w * scale, h: h * scale, pad: 32 });
+        }
+
+        let decoded = null;
+        for (const attempt of attempts) {
+          decoded = tryDecodeQrCanvas(img, attempt.w, attempt.h, attempt.pad);
+          if (decoded && decoded.data && decoded.data.trim()) break;
+        }
+
+        if (decoded && decoded.data && decoded.data.trim()) {
+          const extractedUrl = decoded.data.trim();
           closeModal(modalQr);
-          urlInput.value = code.data.trim();
-          launchExam(code.data.trim());
+          urlInput.value = extractedUrl;
+          urlStatusText.textContent = '✅ QR Code terbaca! Membuka halaman ujian...';
+          urlStatusText.classList.remove('hidden');
+          launchExam(extractedUrl);
         } else {
-          qrResultMsg.textContent = 'QR Code tidak terbaca pada gambar tersebut. Coba gambar yang lebih jelas.';
+          onError('QR Code tidak terbaca pada gambar tersebut. Pastikan gambar QR terlihat jelas.');
         }
       };
+      img.onerror = () => onError('Gagal membaca file gambar tersebut.');
       img.src = reader.result;
     };
     reader.readAsDataURL(file);
+  }
+
+  qrFileInput.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    decodeQrFromImageFile(file, (msg) => {
+      qrResultMsg.textContent = msg;
+    });
   });
+
+  directQrFileInput.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    decodeQrFromImageFile(file, (msg) => {
+      urlErrorText.textContent = msg;
+      urlErrorText.classList.remove('hidden');
+    });
+  });
+
+  if (urlEntryCard) {
+    urlEntryCard.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      urlEntryCard.classList.add('drag-over');
+    });
+    urlEntryCard.addEventListener('dragleave', () => {
+      urlEntryCard.classList.remove('drag-over');
+    });
+    urlEntryCard.addEventListener('drop', (e) => {
+      e.preventDefault();
+      urlEntryCard.classList.remove('drag-over');
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) {
+        decodeQrFromImageFile(file, (msg) => {
+          urlErrorText.textContent = msg;
+          urlErrorText.classList.remove('hidden');
+        });
+      }
+    });
+  }
 
   // --- Device Check ---
   document.getElementById('card-device-check').addEventListener('click', async () => {

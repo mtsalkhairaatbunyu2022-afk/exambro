@@ -36,15 +36,21 @@
       </div>
 
       <!-- Quick Input URL Card -->
-      <section class="url-entry-card">
+      <section id="url-entry-card" class="url-entry-card">
         <div class="card-heading-row">
           <div>
             <h2>Masuk Ruang Ujian</h2>
-            <p class="muted">Masukkan link soal Google Form / CBT atau tempel dari clipboard.</p>
+            <p class="muted">Tempel link soal Google Form, atau upload / tarik gambar QR Code ke kotak ini.</p>
           </div>
-          <button id="btn-paste-url" type="button" class="btn btn-secondary" title="Tempel URL dari Clipboard">
-            📋 Tempel Link
-          </button>
+          <div class="heading-actions">
+            <label class="btn btn-secondary file-label" title="Upload File Gambar QR Code Google Form">
+              🖼️ Upload Gambar QR
+              <input id="direct-qr-file-input" type="file" accept="image/*" class="hidden" />
+            </label>
+            <button id="btn-paste-url" type="button" class="btn btn-secondary" title="Tempel URL dari Clipboard">
+              📋 Tempel Link
+            </button>
+          </div>
         </div>
 
         <form id="exam-url-form" class="url-form">
@@ -59,6 +65,7 @@
             ▶ Mulai Ujian Aman
           </button>
         </form>
+        <p id="url-status-text" class="success-text hidden"></p>
         <p id="url-error-text" class="error-text hidden"></p>
       </section>
 
@@ -66,8 +73,8 @@
       <section class="feature-grid">
         <button id="card-qr-scanner" type="button" class="feature-card">
           <div class="feature-icon icon-green">📷</div>
-          <h3>Scan QR Soal</h3>
-          <p>Pindai QR code dari kamera laptop atau pilih file gambar QR.</p>
+          <h3>Scan / Upload QR</h3>
+          <p>Upload gambar QR Google Form atau pindai lewat kamera laptop.</p>
         </button>
 
         <button id="card-device-check" type="button" class="feature-card">
