@@ -1,4 +1,4 @@
-name: Build APK & Sync to Cloudflare Pages Branch
+name: Build & Release (Android APK + Windows EXE)
 
 on:
   push:
@@ -9,12 +9,22 @@ on:
       - "**.md"
   workflow_dispatch:
     inputs:
+      target_platform:
+        description: "Pilih platform yang akan di-update notifikasinya"
+        type: choice
+        required: true
+        default: "auto"
+        options:
+          - auto
+          - desktop_only
+          - android_only
+          - both
       release_notes:
         description: "Catatan pembaruan untuk siswa/admin"
         required: false
         default: "Pembaruan keamanan dan fitur Exambro MTs Alkhairaat Bunyu"
       force_update:
-        description: "Wajibkan siswa update sebelum masuk ujian?"
+        description: "Wajibkan update sebelum masuk ujian?"
         type: boolean
         required: false
         default: false
@@ -23,11 +33,86 @@ permissions:
   contents: write
 
 jobs:
-  build-and-sync-pages:
+  detect-changes:
     runs-on: ubuntu-latest
     outputs:
+      build_android: ${{ steps.detect.outputs.build_android }}
+      build_desktop: ${{ steps.detect.outputs.build_desktop }}
       version_code: ${{ steps.version.outputs.code }}
       version_name: ${{ steps.version.outputs.name }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Compute Version Code & Name
+        id: version
+        run: |
+          VERSION_CODE=$((100 + ${{ github.run_number }}))
+          VERSION_NAME="1.0.${{ github.run_number }}"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "Run versionCode=$VERSION_CODE versionName=$VERSION_NAME"
+
+      - name: Detect Changed Platform (Android vs Desktop)
+        id: detect
+        env:
+          TARGET_PLATFORM: ${{ github.event.inputs.target_platform || 'auto' }}
+        run: |
+          git fetch origin cloudflare-pages --depth=1 || true
+
+          HAS_ANDROID_JSON=false
+          HAS_DESKTOP_JSON=false
+          if git cat-file -e origin/cloudflare-pages:version.json 2>/dev/null; then
+            HAS_ANDROID_JSON=true
+          fi
+          if git cat-file -e origin/cloudflare-pages:desktop-version.json 2>/dev/null; then
+            HAS_DESKTOP_JSON=true
+          fi
+
+          BUILD_ANDROID=false
+          BUILD_DESKTOP=false
+
+          if [ "$TARGET_PLATFORM" = "desktop_only" ]; then
+            BUILD_DESKTOP=true
+          elif [ "$TARGET_PLATFORM" = "android_only" ]; then
+            BUILD_ANDROID=true
+          elif [ "$TARGET_PLATFORM" = "both" ]; then
+            BUILD_ANDROID=true
+            BUILD_DESKTOP=true
+          else
+            CHANGED_FILES=""
+            if git rev-parse HEAD~1 >/dev/null 2>&1; then
+              CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD || true)
+            fi
+            echo "Changed files:"
+            echo "$CHANGED_FILES"
+
+            if echo "$CHANGED_FILES" | grep -qE '^(app/|gradle/|build\.gradle|settings\.gradle)'; then
+              BUILD_ANDROID=true
+            fi
+            if echo "$CHANGED_FILES" | grep -qE '^desktop/'; then
+              BUILD_DESKTOP=true
+            fi
+
+            if [ "$HAS_ANDROID_JSON" = "false" ]; then
+              BUILD_ANDROID=true
+            fi
+            if [ "$HAS_DESKTOP_JSON" = "false" ]; then
+              BUILD_DESKTOP=true
+            fi
+          fi
+
+          echo "build_android=$BUILD_ANDROID" >> "$GITHUB_OUTPUT"
+          echo "build_desktop=$BUILD_DESKTOP" >> "$GITHUB_OUTPUT"
+          echo "Decision -> build_android=$BUILD_ANDROID, build_desktop=$BUILD_DESKTOP"
+
+  build-android:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.build_android == 'true'
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
@@ -54,15 +139,6 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Compute Version Code & Name
-        id: version
-        run: |
-          VERSION_CODE=$((100 + ${{ github.run_number }}))
-          VERSION_NAME="1.0.${{ github.run_number }}"
-          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "Building versionCode=$VERSION_CODE versionName=$VERSION_NAME"
-
       - name: Restore Cached CI Debug Keystore
         uses: actions/cache@v4
         with:
@@ -81,11 +157,11 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/my-upload-key.jks"
             export KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks"
             gradle assembleRelease \
-              -PappVersionCode=${{ steps.version.outputs.code }} \
-              -PappVersionName=${{ steps.version.outputs.name }} \
+              -PappVersionCode=${{ needs.detect-changes.outputs.version_code }} \
+              -PappVersionName=${{ needs.detect-changes.outputs.version_name }} \
               -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
               --no-daemon
-            echo "apk_path=app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
+            APK_SRC="app/build/outputs/apk/release/app-release.apk"
           else
             if [ -f "debug.keystore.base64" ]; then
               echo "Menggunakan debug.keystore.base64 bawaan..."
@@ -94,7 +170,7 @@ jobs:
               echo "Menggunakan ci-debug.keystore dari cache GitHub Actions..."
               cp ci-debug.keystore debug.keystore
             else
-              echo "debug.keystore.base64 tidak ada di repo (disaring saat push); membuat debug.keystore standar via keytool..."
+              echo "Membuat debug.keystore standar via keytool..."
               keytool -genkeypair -v \
                 -keystore debug.keystore \
                 -storepass android \
@@ -107,126 +183,25 @@ jobs:
               cp debug.keystore ci-debug.keystore
             fi
             gradle assembleDebug \
-              -PappVersionCode=${{ steps.version.outputs.code }} \
-              -PappVersionName=${{ steps.version.outputs.name }} \
+              -PappVersionCode=${{ needs.detect-changes.outputs.version_code }} \
+              -PappVersionName=${{ needs.detect-changes.outputs.version_name }} \
               -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
               --no-daemon
-            echo "apk_path=app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
+            APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
           fi
-
-      - name: Prepare Cloudflare Pages Output (dist/)
-        env:
-          APK_SRC: ${{ steps.build.outputs.apk_path }}
-          RELEASE_NOTES_VAL: ${{ github.event.inputs.release_notes || github.event.head_commit.message || 'Pembaruan aplikasi Exambro MTs Bunyu' }}
-          REPO_FULL: ${{ github.repository }}
-          VERSION_CODE: ${{ steps.version.outputs.code }}
-          VERSION_NAME: ${{ steps.version.outputs.name }}
-          FORCE_UPDATE: ${{ github.event.inputs.force_update || 'false' }}
-        run: |
-          mkdir -p dist release-assets
+          mkdir -p release-assets
           cp "$APK_SRC" release-assets/exambro-release.apk
-          cp cloudflare/pages/_headers dist/_headers
 
-          APK_BYTES=$(stat -c%s "$APK_SRC")
-          # Batas maksimal ukuran 1 file di Cloudflare Pages adalah 25 MiB (26214400 bytes).
-          if [ "$APK_BYTES" -le 25600000 ]; then
-            cp "$APK_SRC" dist/exambro-release.apk
-            export APK_URL="/exambro-release.apk"
-          else
-            export APK_URL="https://github.com/${REPO_FULL}/releases/download/latest/exambro-release.apk"
-          fi
-
-          python3 - << 'PY'
-          import json, os, html
-          from datetime import datetime, timezone
-
-          version_code = int(os.environ["VERSION_CODE"])
-          version_name = os.environ["VERSION_NAME"]
-          apk_url = os.environ["APK_URL"]
-          repo_full = os.environ["REPO_FULL"]
-          exe_url = f"https://github.com/{repo_full}/releases/download/latest/Exambro-MTs-Bunyu-Windows.exe"
-          notes = os.environ.get("RELEASE_NOTES_VAL", "Pembaruan aplikasi Exambro MTs Bunyu")
-          force_update = os.environ.get("FORCE_UPDATE", "false").lower() == "true"
-          updated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-          data = {
-              "versionCode": version_code,
-              "versionName": version_name,
-              "apkUrl": apk_url,
-              "windowsExeUrl": exe_url,
-              "releaseNotes": notes,
-              "forceUpdate": force_update,
-              "updatedAt": updated_at
-          }
-          with open("dist/version.json", "w", encoding="utf-8") as f:
-              json.dump(data, f, indent=2)
-
-          escaped_notes = html.escape(notes)
-          page_html = f"""<!DOCTYPE html>
-          <html lang="id">
-          <head>
-            <meta charset="UTF-8" />
-            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-            <title>Exambro MTs Alkhairaat Bunyu - Download Center</title>
-            <style>
-              body {{ font-family: system-ui, sans-serif; background: #0d1f12; color: #f2f8f3; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; }}
-              .card {{ background: #16301d; border: 1px solid #2e7d32; border-radius: 16px; max-width: 460px; width: 100%; padding: 26px; text-align: center; box-shadow: 0 12px 30px rgba(0,0,0,0.4); }}
-              h1 {{ font-size: 21px; margin-bottom: 6px; color: #7dff6b; }}
-              .subtitle {{ font-size: 13px; color: #f5c542; font-weight: 600; margin-bottom: 12px; }}
-              p {{ font-size: 14px; color: #cbe3cf; line-height: 1.5; margin-bottom: 16px; }}
-              .badge {{ display: inline-block; background: #1f4b2a; border: 1px solid #4caf50; color: #a5f39c; padding: 4px 12px; border-radius: 99px; font-size: 13px; font-weight: bold; margin-bottom: 14px; }}
-              .btn-group {{ display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }}
-              .btn {{ display: block; background: #2e7d32; color: #fff; text-decoration: none; font-weight: bold; padding: 12px 20px; border-radius: 10px; transition: opacity 0.2s; }}
-              .btn:hover {{ opacity: 0.9; }}
-              .btn-win {{ background: #1565c0; }}
-            </style>
-          </head>
-          <body>
-            <div class="card">
-              <h1>Exambro MTs Alkhairaat Bunyu</h1>
-              <div class="subtitle">Aplikasi CBT Ujian Aman (Android & Windows PC)</div>
-              <div class="badge">Versi Terbaru: v{version_name} (Build {version_code})</div>
-              <p>{escaped_notes}</p>
-              <div class="btn-group">
-                <a class="btn" href="{apk_url}">📱 Download Versi Android (.apk)</a>
-                <a class="btn btn-win" href="{exe_url}">💻 Download Versi Windows PC (.exe)</a>
-              </div>
-            </div>
-          </body>
-          </html>
-          """
-          with open("dist/index.html", "w", encoding="utf-8") as f:
-              f.write(page_html)
-          PY
-
-      - name: Push dist/ to cloudflare-pages branch (untuk diambil otomatis oleh Cloudflare Pages)
-        run: |
-          cd dist
-          git init
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -b cloudflare-pages
-          git add .
-          git commit -m "Update Exambro v${{ steps.version.outputs.name }} (build ${{ steps.version.outputs.code }})"
-          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
-          git push --force origin cloudflare-pages
-
-      - name: Publish Backup to GitHub Release (latest)
-        continue-on-error: true
-        uses: softprops/action-gh-release@v2
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: latest
-          name: "Exambro Latest Release (v${{ steps.version.outputs.name }})"
-          body: "Rilis otomatis Exambro MTs Alkhairaat Bunyu v${{ steps.version.outputs.name }} (build ${{ steps.version.outputs.code }})."
-          files: |
-            release-assets/exambro-release.apk
-            dist/version.json
-          make_latest: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: android-apk-artifact
+          path: release-assets/exambro-release.apk
+          if-no-files-found: error
 
   build-desktop-windows:
-    needs: build-and-sync-pages
+    needs: detect-changes
+    if: needs.detect-changes.outputs.build_desktop == 'true'
     runs-on: windows-latest
 
     steps:
@@ -249,8 +224,8 @@ jobs:
       - name: Stamp Desktop Version Metadata
         working-directory: desktop
         env:
-          WIN_VER_CODE: ${{ needs.build-and-sync-pages.outputs.version_code }}
-          WIN_VER_NAME: ${{ needs.build-and-sync-pages.outputs.version_name }}
+          WIN_VER_CODE: ${{ needs.detect-changes.outputs.version_code }}
+          WIN_VER_NAME: ${{ needs.detect-changes.outputs.version_name }}
         run: |
           node -e "const fs=require('fs'); fs.writeFileSync('src/build-meta.json', JSON.stringify({ versionCode: Number(process.env.WIN_VER_CODE), versionName: process.env.WIN_VER_NAME }, null, 2));"
 
@@ -258,7 +233,7 @@ jobs:
         working-directory: desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npm run build:win -- --config.extraMetadata.version=${{ needs.build-and-sync-pages.outputs.version_name }}
+        run: npm run build:win -- --config.extraMetadata.version=${{ needs.detect-changes.outputs.version_name }}
 
       - name: Upload Windows EXE Artifact
         uses: actions/upload-artifact@v4
@@ -267,12 +242,191 @@ jobs:
           path: desktop/dist/Exambro-MTs-Bunyu-Windows.exe
           if-no-files-found: error
 
-      - name: Attach Windows EXE to GitHub Release (latest)
+  sync-cloudflare-pages:
+    needs: [detect-changes, build-android, build-desktop-windows]
+    if: |
+      always() &&
+      needs.detect-changes.result == 'success' &&
+      (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') &&
+      (needs.build-desktop-windows.result == 'success' || needs.build-desktop-windows.result == 'skipped') &&
+      (needs.detect-changes.outputs.build_android == 'true' || needs.detect-changes.outputs.build_desktop == 'true')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Android APK Artifact (if built)
+        if: needs.detect-changes.outputs.build_android == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk-artifact
+          path: release-assets
+
+      - name: Download Windows EXE Artifact (if built)
+        if: needs.detect-changes.outputs.build_desktop == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: Exambro-MTs-Bunyu-Windows
+          path: desktop-assets
+
+      - name: Merge Existing Cloudflare Pages & Update Targeted Manifests
+        env:
+          BUILD_ANDROID: ${{ needs.detect-changes.outputs.build_android }}
+          BUILD_DESKTOP: ${{ needs.detect-changes.outputs.build_desktop }}
+          RELEASE_NOTES_VAL: ${{ github.event.inputs.release_notes || github.event.head_commit.message || 'Pembaruan aplikasi Exambro MTs Bunyu' }}
+          REPO_FULL: ${{ github.repository }}
+          VERSION_CODE: ${{ needs.detect-changes.outputs.version_code }}
+          VERSION_NAME: ${{ needs.detect-changes.outputs.version_name }}
+          FORCE_UPDATE: ${{ github.event.inputs.force_update || 'false' }}
+        run: |
+          mkdir -p dist gh-release-files
+          git fetch origin cloudflare-pages --depth=1 || true
+          if git rev-parse origin/cloudflare-pages >/dev/null 2>&1; then
+            git archive origin/cloudflare-pages | tar -x -C dist || true
+          fi
+
+          cp cloudflare/pages/_headers dist/_headers
+
+          if [ "$BUILD_ANDROID" = "true" ] && [ -f "release-assets/exambro-release.apk" ]; then
+            cp release-assets/exambro-release.apk gh-release-files/exambro-release.apk
+            APK_BYTES=$(stat -c%s "release-assets/exambro-release.apk")
+            if [ "$APK_BYTES" -le 25600000 ]; then
+              cp release-assets/exambro-release.apk dist/exambro-release.apk
+              export ANDROID_APK_URL="/exambro-release.apk"
+            else
+              export ANDROID_APK_URL="https://github.com/${REPO_FULL}/releases/download/latest/exambro-release.apk"
+            fi
+          fi
+
+          if [ "$BUILD_DESKTOP" = "true" ] && [ -f "desktop-assets/Exambro-MTs-Bunyu-Windows.exe" ]; then
+            cp desktop-assets/Exambro-MTs-Bunyu-Windows.exe gh-release-files/Exambro-MTs-Bunyu-Windows.exe
+          fi
+
+          python3 - << 'PY'
+          import json, os, html
+          from datetime import datetime, timezone
+
+          build_android = os.environ["BUILD_ANDROID"] == "true"
+          build_desktop = os.environ["BUILD_DESKTOP"] == "true"
+          version_code = int(os.environ["VERSION_CODE"])
+          version_name = os.environ["VERSION_NAME"]
+          repo_full = os.environ["REPO_FULL"]
+          notes = os.environ.get("RELEASE_NOTES_VAL", "Pembaruan aplikasi Exambro MTs Bunyu")
+          force_update = os.environ.get("FORCE_UPDATE", "false").lower() == "true"
+          updated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          exe_url = f"https://github.com/{repo_full}/releases/download/latest/Exambro-MTs-Bunyu-Windows.exe"
+
+          android_data = {}
+          if os.path.exists("dist/version.json"):
+              with open("dist/version.json", "r", encoding="utf-8") as f:
+                  android_data = json.load(f)
+
+          if build_android:
+              android_data = {
+                  "versionCode": version_code,
+                  "versionName": version_name,
+                  "apkUrl": os.environ.get("ANDROID_APK_URL", "/exambro-release.apk"),
+                  "releaseNotes": notes,
+                  "forceUpdate": force_update,
+                  "updatedAt": updated_at
+              }
+              with open("dist/version.json", "w", encoding="utf-8") as f:
+                  json.dump(android_data, f, indent=2)
+
+          desktop_data = {}
+          if os.path.exists("dist/desktop-version.json"):
+              with open("dist/desktop-version.json", "r", encoding="utf-8") as f:
+                  desktop_data = json.load(f)
+
+          if build_desktop:
+              desktop_data = {
+                  "versionCode": version_code,
+                  "versionName": version_name,
+                  "windowsExeUrl": exe_url,
+                  "releaseNotes": notes,
+                  "forceUpdate": force_update,
+                  "updatedAt": updated_at
+              }
+              with open("dist/desktop-version.json", "w", encoding="utf-8") as f:
+                  json.dump(desktop_data, f, indent=2)
+
+          if os.path.exists("dist/version.json"):
+              with open("dist/version.json", "r", encoding="utf-8") as f:
+                  open("gh-release-files/version.json", "w", encoding="utf-8").write(f.read())
+          if os.path.exists("dist/desktop-version.json"):
+              with open("dist/desktop-version.json", "r", encoding="utf-8") as f:
+                  open("gh-release-files/desktop-version.json", "w", encoding="utf-8").write(f.read())
+
+          android_ver_label = f"v{android_data.get('versionName', version_name)} (Build {android_data.get('versionCode', version_code)})"
+          desktop_ver_label = f"v{desktop_data.get('versionName', version_name)} (Build {desktop_data.get('versionCode', version_code)})"
+          apk_href = android_data.get("apkUrl", "/exambro-release.apk")
+          exe_href = desktop_data.get("windowsExeUrl", exe_url)
+          active_notes = desktop_data.get("releaseNotes") if build_desktop else android_data.get("releaseNotes", notes)
+          escaped_notes = html.escape(active_notes or notes)
+
+          page_html = f"""<!DOCTYPE html>
+          <html lang="id">
+          <head>
+            <meta charset="UTF-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+            <title>Exambro MTs Alkhairaat Bunyu - Download Center</title>
+            <style>
+              body {{ font-family: system-ui, sans-serif; background: #0d1f12; color: #f2f8f3; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; }}
+              .card {{ background: #16301d; border: 1px solid #2e7d32; border-radius: 16px; max-width: 480px; width: 100%; padding: 26px; text-align: center; box-shadow: 0 12px 30px rgba(0,0,0,0.4); }}
+              h1 {{ font-size: 21px; margin-bottom: 6px; color: #7dff6b; }}
+              .subtitle {{ font-size: 13px; color: #f5c542; font-weight: 600; margin-bottom: 12px; }}
+              p {{ font-size: 14px; color: #cbe3cf; line-height: 1.5; margin-bottom: 16px; }}
+              .badges {{ display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }}
+              .badge {{ display: inline-block; background: #1f4b2a; border: 1px solid #4caf50; color: #a5f39c; padding: 4px 12px; border-radius: 99px; font-size: 12px; font-weight: bold; }}
+              .badge-win {{ background: #143659; border-color: #42a5f5; color: #bbdefb; }}
+              .btn-group {{ display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }}
+              .btn {{ display: block; background: #2e7d32; color: #fff; text-decoration: none; font-weight: bold; padding: 12px 20px; border-radius: 10px; transition: opacity 0.2s; }}
+              .btn:hover {{ opacity: 0.9; }}
+              .btn-win {{ background: #1565c0; }}
+            </style>
+          </head>
+          <body>
+            <div class="card">
+              <h1>Exambro MTs Alkhairaat Bunyu</h1>
+              <div class="subtitle">Aplikasi CBT Ujian Aman (Android & Windows PC)</div>
+              <div class="badges">
+                <span class="badge">Android: {android_ver_label}</span>
+                <span class="badge badge-win">Windows: {desktop_ver_label}</span>
+              </div>
+              <p>{escaped_notes}</p>
+              <div class="btn-group">
+                <a class="btn" href="{apk_href}">📱 Download Versi Android (.apk)</a>
+                <a class="btn btn-win" href="{exe_href}">💻 Download Versi Windows PC (.exe)</a>
+              </div>
+            </div>
+          </body>
+          </html>
+          """
+          with open("dist/index.html", "w", encoding="utf-8") as f:
+              f.write(page_html)
+          PY
+
+      - name: Push dist/ to cloudflare-pages branch
+        run: |
+          cd dist
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b cloudflare-pages
+          git add .
+          git commit -m "Update Exambro (Android=${{ needs.detect-changes.outputs.build_android }}, Desktop=${{ needs.detect-changes.outputs.build_desktop }}) build ${{ needs.detect-changes.outputs.version_code }}"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push --force origin cloudflare-pages
+
+      - name: Publish Release Assets to GitHub Release (latest)
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          files: desktop/dist/Exambro-MTs-Bunyu-Windows.exe
+          name: "Exambro Latest Release (Build ${{ needs.detect-changes.outputs.version_code }})"
+          body: "Pembaruan Exambro MTs Alkhairaat Bunyu (Android=${{ needs.detect-changes.outputs.build_android }}, Windows=${{ needs.detect-changes.outputs.build_desktop }})."
+          files: gh-release-files/*
+          make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-

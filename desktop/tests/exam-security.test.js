@@ -112,9 +112,10 @@ test('anti-copy and form extractor scripts include expected notice lock and toke
   assert.match(extractor, /matchesPasswordKeyword/);
 });
 
-const { evaluateUpdateResponse, compareSemver } = require('../src/updater');
+const { evaluateUpdateResponse, compareSemver, CLOUDFLARE_UPDATE_URL } = require('../src/updater');
 
 test('evaluateUpdateResponse detects newer versionCode and extracts windowsExeUrl', () => {
+  assert.match(CLOUDFLARE_UPDATE_URL, /\/desktop-version\.json$/);
   const res = evaluateUpdateResponse(
     { versionCode: 136, versionName: '1.0.36' },
     {

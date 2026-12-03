@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const CLOUDFLARE_UPDATE_URL = 'https://exambro-9cn.pages.dev/version.json';
+const CLOUDFLARE_UPDATE_URL = 'https://exambro-9cn.pages.dev/desktop-version.json';
 const FALLBACK_PORTAL_URL = 'https://exambro-9cn.pages.dev';
 
 function loadLocalBuildMeta(metaPath = path.join(__dirname, 'build-meta.json')) {
