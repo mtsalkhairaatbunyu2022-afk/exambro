@@ -104,6 +104,8 @@ class MainActivity : ComponentActivity() {
     private var leftAppToBackground = false
     private var isWelcomeAttemptInFlight = false
     private var activeWelcomeUtteranceId: String? = null
+    private var activeExitUtteranceId: String? = null
+    private var onExitSpeechCompleted: (() -> Unit)? = null
     private var activeTtsPitch: Float = TtsVoiceHelper.SHIFTED_MALE_PITCH
     private var activeTtsSpeechRate: Float = TtsVoiceHelper.MALE_SPEECH_RATE
     private var ttsInitTimeoutRunnable: Runnable? = null
@@ -266,14 +268,36 @@ class MainActivity : ComponentActivity() {
                                     hasPlayedWelcomeThisSession = true
                                     isWelcomeAttemptInFlight = false
                                 }
+                                if (utteranceId != null && utteranceId == activeExitUtteranceId) {
+                                    activeExitUtteranceId = null
+                                    val callback = onExitSpeechCompleted
+                                    onExitSpeechCompleted = null
+                                    callback?.invoke()
+                                }
                             }
                         }
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
-                            handleWelcomeUtteranceError(utteranceId)
+                            mainHandler.post {
+                                handleWelcomeUtteranceError(utteranceId)
+                                if (utteranceId != null && utteranceId == activeExitUtteranceId) {
+                                    activeExitUtteranceId = null
+                                    val callback = onExitSpeechCompleted
+                                    onExitSpeechCompleted = null
+                                    callback?.invoke()
+                                }
+                            }
                         }
                         override fun onError(utteranceId: String?, errorCode: Int) {
-                            handleWelcomeUtteranceError(utteranceId)
+                            mainHandler.post {
+                                handleWelcomeUtteranceError(utteranceId)
+                                if (utteranceId != null && utteranceId == activeExitUtteranceId) {
+                                    activeExitUtteranceId = null
+                                    val callback = onExitSpeechCompleted
+                                    onExitSpeechCompleted = null
+                                    callback?.invoke()
+                                }
+                            }
                         }
                     })
                 } catch (_: Exception) {
@@ -386,6 +410,41 @@ class MainActivity : ComponentActivity() {
         isWelcomeAttemptInFlight = false
     }
 
+    fun speakExitAndClose() {
+        hasPlayedWelcomeThisSession = true
+        isExamActive = false
+        isExamDialogOpen = false
+
+        var finished = false
+        val closeApp = Runnable {
+            if (finished || isFinishing || isDestroyed) return@Runnable
+            finished = true
+            activeExitUtteranceId = null
+            onExitSpeechCompleted = null
+            try {
+                stopLockTask()
+            } catch (_: Exception) {
+            }
+            try {
+                finishAndRemoveTask()
+            } catch (_: Exception) {
+                finish()
+            }
+        }
+
+        if (isTtsInitialized && tts != null) {
+            val utteranceId = "ExambroExit_${System.currentTimeMillis()}"
+            activeExitUtteranceId = utteranceId
+            onExitSpeechCompleted = {
+                mainHandler.postDelayed(closeApp, 150L)
+            }
+            speakInternal("Anda keluar dari ujian", TextToSpeech.QUEUE_FLUSH, utteranceId)
+            mainHandler.postDelayed(closeApp, 2400L)
+        } else {
+            mainHandler.postDelayed(closeApp, 150L)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -443,9 +502,6 @@ class MainActivity : ComponentActivity() {
         super.onRestart()
         if (leftAppToBackground && !isExamActive) {
             leftAppToBackground = false
-            hasPlayedWelcomeThisSession = false
-            isWelcomeAttemptInFlight = false
-            welcomeRetryCount = 0
             if (!isTtsInitialized && !isTtsInitializing) {
                 initTts(forceRecreate = true, useSystemDefault = hasTriedSystemDefaultFallback)
             }
@@ -731,22 +787,56 @@ fun RunningText3D() {
 @Composable
 fun SecureExamApp() {
     var examUrl by remember { mutableStateOf<String?>(null) }
+    var isClosingApp by remember { mutableStateOf(false) }
 
-    if (examUrl != null) {
-        MyApplicationTheme(darkTheme = false) {
-            ActiveExamScreen(
-                url = examUrl!!,
-                onFinishExam = { examUrl = null }
+    when {
+        isClosingApp -> {
+            MyApplicationTheme(darkTheme = false) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = Color.White
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(color = Color(0xFF2E7D32))
+                            Text(
+                                text = "Keluar dari ujian...",
+                                color = Color(0xFF1B5E20),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        examUrl != null -> {
+            MyApplicationTheme(darkTheme = false) {
+                ActiveExamScreen(
+                    url = examUrl!!,
+                    onFinishExam = {
+                        isClosingApp = true
+                        examUrl = null
+                        MainActivity.instance?.speakExitAndClose()
+                    }
+                )
+            }
+        }
+        else -> {
+            DashboardScreen(
+                onStartExam = { url ->
+                    MainActivity.isExamActive = true
+                    MainActivity.instance?.markExamEnteredInSession()
+                    examUrl = url
+                }
             )
         }
-    } else {
-        DashboardScreen(
-            onStartExam = { url ->
-                MainActivity.isExamActive = true
-                MainActivity.instance?.markExamEnteredInSession()
-                examUrl = url
-            }
-        )
     }
 }
 
@@ -1279,7 +1369,6 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
         if (ExitPasswordManager.verifyExamExitInput(context, exitPasswordInput, capturedFormPassword)) {
             MainActivity.isExamActive = false
             MainActivity.isExamDialogOpen = false
-            MainActivity.instance?.speak("Anda keluar dari ujian")
             exitPasswordInput = ""
             exitPasswordError = null
             showExitDialog = false
