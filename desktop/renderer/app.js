@@ -825,6 +825,13 @@
     closeModal(modalExamSettings);
   });
 
+  const btnExamRefresh = document.getElementById('btn-exam-refresh');
+  if (btnExamRefresh) {
+    btnExamRefresh.addEventListener('click', () => {
+      examWebview.reload();
+    });
+  }
+
   settingStudentName.addEventListener('input', () => {
     watermarkPrefs.studentName = settingStudentName.value;
     applyWatermarkStyles();
@@ -970,6 +977,22 @@
   document.getElementById('btn-manual-check-update').addEventListener('click', () => {
     runUpdateCheck(true);
   });
+
+  const btnRefreshDashboard = document.getElementById('btn-refresh-dashboard');
+  if (btnRefreshDashboard) {
+    btnRefreshDashboard.addEventListener('click', async () => {
+      btnRefreshDashboard.disabled = true;
+      btnRefreshDashboard.textContent = '⏳ Menyegarkan...';
+      try {
+        refreshOnlineBadge();
+        await refreshSecurityBadge();
+        await runUpdateCheck(true);
+      } finally {
+        btnRefreshDashboard.disabled = false;
+        btnRefreshDashboard.textContent = '🔁 Refresh';
+      }
+    });
+  }
 
   btnUpdateOpenPortal.addEventListener('click', () => {
     const portal = (latestUpdateInfo && latestUpdateInfo.portalUrl) || 'https://exambro-9cn.pages.dev';

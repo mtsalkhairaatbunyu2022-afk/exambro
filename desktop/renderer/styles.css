@@ -366,12 +366,19 @@ body {
   flex-wrap: wrap;
 }
 
+.footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .btn-link {
   background: transparent;
   border: 1px solid rgba(125, 255, 107, 0.35);
   color: #a5f39c;
   border-radius: 999px;
-  padding: 4px 12px;
+  padding: 5px 12px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -379,6 +386,11 @@ body {
 
 .btn-link:hover {
   background: rgba(125, 255, 107, 0.12);
+}
+
+.btn-link:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .progress-bar-bg {
@@ -481,6 +493,11 @@ body {
 .exam-corner-left {
   left: 14px;
   color: #1b5e20;
+}
+
+.exam-corner-refresh {
+  left: 72px;
+  color: #1565c0;
 }
 
 .exam-corner-right {

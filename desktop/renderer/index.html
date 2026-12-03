@@ -109,7 +109,10 @@
 
       <footer class="dashboard-footer">
         <span id="app-version-label">Versi Desktop Windows • Watermark Logo Alkhairaat + Anti Screenshot Aktif</span>
-        <button id="btn-manual-check-update" type="button" class="btn-link">🔄 Cek Pembaruan</button>
+        <div class="footer-actions">
+          <button id="btn-refresh-dashboard" type="button" class="btn-link" title="Segarkan status & cek pembaruan server">🔁 Refresh</button>
+          <button id="btn-manual-check-update" type="button" class="btn-link">🔄 Cek Pembaruan</button>
+        </div>
       </footer>
     </div>
   </div>
@@ -141,6 +144,16 @@
       aria-label="Pengaturan Display"
     >
       ⚙️
+    </button>
+
+    <button
+      id="btn-exam-refresh"
+      type="button"
+      class="exam-corner-btn exam-corner-refresh"
+      title="Refresh Halaman Ujian"
+      aria-label="Refresh Halaman Ujian"
+    >
+      🔄
     </button>
 
     <button
