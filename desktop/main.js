@@ -549,7 +549,7 @@ ipcMain.handle('updater:download-exe', async (_, { downloadUrl, versionName }) =
       return { ok: false, error: 'URL unduhan tidak valid.' };
     }
 
-    const response = await net.fetch(parsed.toString());
+    const response = await net.fetch(parsed.toString(), { redirect: 'follow' });
     if (!response.ok || !response.body) {
       return { ok: false, error: `Gagal mengunduh (HTTP ${response.status})` };
     }
@@ -563,25 +563,37 @@ ipcMain.handle('updater:download-exe', async (_, { downloadUrl, versionName }) =
     let receivedBytes = 0;
     const reader = response.body.getReader();
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const chunk = Buffer.from(value);
-      receivedBytes += chunk.length;
-      fileStream.write(chunk);
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        const percent = totalBytes > 0 ? Math.min(100, Math.round((receivedBytes / totalBytes) * 100)) : null;
-        mainWindow.webContents.send('updater:progress', { receivedBytes, totalBytes, percent });
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = Buffer.from(value);
+        receivedBytes += chunk.length;
+        if (!fileStream.write(chunk)) {
+          await new Promise((resolve) => fileStream.once('drain', resolve));
+        }
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          const percent = totalBytes > 0 ? Math.min(100, Math.round((receivedBytes / totalBytes) * 100)) : null;
+          mainWindow.webContents.send('updater:progress', { receivedBytes, totalBytes, percent });
+        }
       }
+
+      await new Promise((resolve, reject) => {
+        fileStream.on('finish', resolve);
+        fileStream.on('error', reject);
+        fileStream.end();
+      });
+    } catch (streamErr) {
+      try { fileStream.destroy(); } catch (_) {}
+      try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch (_) {}
+      throw streamErr;
     }
 
-    await new Promise((resolve, reject) => {
-      fileStream.on('finish', resolve);
-      fileStream.on('error', reject);
-      fileStream.end();
-    });
+    if (receivedBytes < 1024 * 1024 || (totalBytes > 0 && receivedBytes < totalBytes)) {
+      try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch (_) {}
+      return { ok: false, error: 'File unduhan tidak lengkap. Silakan coba lagi.' };
+    }
 
-    shell.showItemInFolder(filePath);
     return { ok: true, filePath };
   } catch (err) {
     return { ok: false, error: String(err?.message || 'Gagal mengunduh file pembaruan.') };

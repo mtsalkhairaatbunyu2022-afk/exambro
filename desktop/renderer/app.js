@@ -955,7 +955,9 @@
       } else {
         updateBanner.classList.add('hidden');
         if (manual) {
-          alert(`Aplikasi Desktop Anda sudah versi terbaru (v${res.localVersionName}).`);
+          alert(
+            `Aplikasi Desktop Anda sudah versi terbaru.\n\nVersi terpasang: v${res.localVersionName} (Build ${res.localVersionCode})\nVersi di server Desktop: v${res.remoteVersionName} (Build ${res.remoteVersionCode})`
+          );
         }
       }
     } catch (_) {}
