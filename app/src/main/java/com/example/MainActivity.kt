@@ -72,6 +72,7 @@ import android.net.NetworkCapabilities
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Settings
@@ -1248,6 +1249,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     var capturedFormPassword by remember { mutableStateOf("") }
     val context = LocalContext.current
     val activity = context as? Activity
+    var currentWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
 
     // Watermark customization state
     var logoWatermarkOpacity by remember { mutableFloatStateOf(0.13f) }
@@ -1613,6 +1615,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                 .imePadding(),
             factory = { ctx ->
                 SecureExamWebView(ctx).apply {
+                    currentWebView = this
                     setBackgroundColor(android.graphics.Color.WHITE)
                     setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                     isVerticalScrollBarEnabled = true
@@ -1875,6 +1878,27 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                 imageVector = Icons.Filled.Tune,
                 contentDescription = "Pengaturan Display",
                 tint = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        // Tombol Refresh Cepat di pojok kiri atas (bersebelahan dengan settings)
+        androidx.compose.material3.IconButton(
+            onClick = { currentWebView?.reload() },
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(start = 68.dp, top = 12.dp)
+                .size(48.dp)
+                .background(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    shape = androidx.compose.foundation.shape.CircleShape
+                )
+                .testTag("exam_refresh_button")
+        ) {
+            androidx.compose.material3.Icon(
+                imageVector = Icons.Filled.Refresh,
+                contentDescription = "Muat Ulang Halaman Ujian",
+                tint = Color(0xFF1565C0)
             )
         }
 
