@@ -618,6 +618,66 @@ ipcMain.handle('updater:launch-exe', async (_, filePath) => {
     if (!resolved.startsWith(downloadsDir) || !resolved.toLowerCase().endsWith('.exe') || !fs.existsSync(resolved)) {
       return { ok: false, error: 'File update .exe tidak ditemukan di folder Downloads.' };
     }
+
+    const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE
+      ? path.resolve(process.env.PORTABLE_EXECUTABLE_FILE)
+      : '';
+
+    if (
+      process.platform === 'win32' &&
+      portableTarget &&
+      portableTarget.toLowerCase().endsWith('.exe') &&
+      portableTarget.toLowerCase() !== resolved.toLowerCase()
+    ) {
+      try {
+        const psScriptPath = path.join(os.tmpdir(), `exambro-self-update-${Date.now()}.ps1`);
+        const psBody = [
+          '$src = $env:EXAMBRO_UPDATE_SRC',
+          '$dst = $env:EXAMBRO_UPDATE_DST',
+          '$launched = $false',
+          'if ($dst -and (Test-Path -LiteralPath $src)) {',
+          '  for ($i = 0; $i -lt 24; $i++) {',
+          '    Start-Sleep -Milliseconds 500',
+          '    try {',
+          '      Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop',
+          '      Start-Process -FilePath $dst',
+          '      $launched = $true',
+          '      break',
+          '    } catch {}',
+          '  }',
+          '}',
+          'if (-not $launched -and (Test-Path -LiteralPath $src)) {',
+          '  Start-Process -FilePath $src',
+          '}',
+          'Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue'
+        ].join('\r\n');
+        fs.writeFileSync(psScriptPath, psBody, 'utf8');
+
+        const psExe = fs.existsSync(getPowershellExePath()) ? getPowershellExePath() : 'powershell.exe';
+        const child = spawn(
+          psExe,
+          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psScriptPath],
+          {
+            env: {
+              ...process.env,
+              EXAMBRO_UPDATE_SRC: resolved,
+              EXAMBRO_UPDATE_DST: portableTarget
+            },
+            detached: true,
+            windowsHide: true,
+            stdio: 'ignore'
+          }
+        );
+        child.unref();
+
+        examState.allowQuit = true;
+        setTimeout(() => {
+          app.quit();
+        }, 250);
+        return { ok: true, replacedInPlace: true };
+      } catch (_) {}
+    }
+
     const errMsg = await shell.openPath(resolved);
     if (errMsg) {
       return { ok: false, error: errMsg };
