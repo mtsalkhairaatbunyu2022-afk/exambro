@@ -292,11 +292,13 @@
     img.onload = () => {
       const w = img.naturalWidth || 512;
       const h = img.naturalHeight || 512;
-      logoCanvas.width = w;
-      logoCanvas.height = h;
+      logoCanvas.width = 1024;
+      logoCanvas.height = 1024;
       const ctx = logoCanvas.getContext('2d');
-      ctx.clearRect(0, 0, w, h);
-      ctx.drawImage(img, 0, 0, w, h);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.clearRect(0, 0, 1024, 1024);
+      ctx.drawImage(img, 0, 0, 1024, 1024);
       applyWatermarkStyles();
     };
     img.src = '../assets/icon.png';
@@ -307,8 +309,8 @@
     const vh = window.innerHeight;
     const isPortrait = vh >= vw;
     const sizePx = isPortrait
-      ? Math.min(vw * 0.76, vh * 0.50)
-      : Math.min(vh * 0.72, vw * 0.46);
+      ? Math.min(vw * 0.92, vh * 0.68)
+      : Math.min(vh * 0.88, vw * 0.64);
 
     logoCanvas.style.width = `${Math.round(sizePx)}px`;
     logoCanvas.style.height = `${Math.round(sizePx)}px`;
