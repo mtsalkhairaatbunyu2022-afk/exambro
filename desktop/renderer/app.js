@@ -287,7 +287,7 @@
     return { ok: webOk, engine: webOk ? 'web-speech-local' : 'beep-only' };
   }
 
-  // --- Transparent Enhanced Alkhairaat Watermark (Mirrors LogoWatermarkHelper.kt) ---
+  // --- Transparent Enhanced Al Khairaat Watermark (Mirrors LogoWatermarkHelper.kt) ---
   function rgbToHsv(r, g, b) {
     const rn = r / 255;
     const gn = g / 255;
@@ -745,7 +745,7 @@
     statusEl.classList.remove('hidden');
 
     const res = await speakMaleWarning(
-      'Tes suara peringatan Exambro MTs Alkhairaat Bunyu. Suara aktif dan siap digunakan.'
+      'Tes suara peringatan Exambro MTs Al Khairaat Bunyu. Suara aktif dan siap digunakan.'
     );
     if (res && res.ok) {
       statusEl.textContent = `✅ Suara peringatan aktif (${res.engine}).`;

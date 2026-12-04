@@ -24,7 +24,7 @@ object UpdateNotificationHelper {
     fun createNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val name = "Pembaruan Aplikasi"
-            val descriptionText = "Pemberitahuan pembaruan versi Exambro CBT MTs Alkhairaat Bunyu"
+            val descriptionText = "Pemberitahuan pembaruan versi Exambro CBT MTs Al Khairaat Bunyu"
             val importance = NotificationManager.IMPORTANCE_HIGH
             val channel = NotificationChannel(CHANNEL_ID, name, importance).apply {
                 description = descriptionText
@@ -66,7 +66,7 @@ object UpdateNotificationHelper {
 
         val title = "Pembaruan Tersedia: v${info.versionName}"
         val shortContent = "Versi baru telah dirilis. Ketuk untuk memperbarui aplikasi."
-        val bigText = "Aplikasi Exambro MTs Alkhairaat Bunyu versi baru v${info.versionName} (Build ${info.versionCode}) siap dipasang.\n\nCatatan:\n${info.releaseNotes}\n\nNotifikasi ini akan tetap aktif di HP Anda sampai aplikasi berhasil diperbarui."
+        val bigText = "Aplikasi Exambro MTs Al Khairaat Bunyu versi baru v${info.versionName} (Build ${info.versionCode}) siap dipasang.\n\nCatatan:\n${info.releaseNotes}\n\nNotifikasi ini akan tetap aktif di HP Anda sampai aplikasi berhasil diperbarui."
 
         val largeIconBitmap = try {
             BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)

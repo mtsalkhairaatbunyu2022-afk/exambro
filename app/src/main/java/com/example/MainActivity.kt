@@ -1564,7 +1564,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
-                    Text("Transparansi Watermark Logo Alkhairaat:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    Text("Transparansi Watermark Logo Al Khairaat:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = logoWatermarkOpacity == 0.09f, onClick = { logoWatermarkOpacity = 0.09f }, label = { Text("Tipis (9%)") })
@@ -1855,7 +1855,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
             }
         )
         
-        // Watermark Logo Alkhairaat (transparan di atas layar ujian tanpa menutupi teks soal)
+        // Watermark Logo Al Khairaat (transparan di atas layar ujian tanpa menutupi teks soal)
         LogoWatermarkOverlay(logoOpacity = logoWatermarkOpacity)
 
         // Watermark Nama Siswa (Running Text)

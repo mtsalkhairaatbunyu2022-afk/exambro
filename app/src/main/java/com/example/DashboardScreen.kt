@@ -1041,7 +1041,7 @@ fun DashboardScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "EXAMBRO MTs Alkhairaat Bunyu",
+                                    text = "EXAMBRO MTs Al Khairaat Bunyu",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -1335,7 +1335,7 @@ private fun SchoolIdentityBanner(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "KEMENAG • MTs ALKHAIRAAT",
+                            text = "KEMENAG • MTs AL KHAIRAAT",
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -1385,7 +1385,7 @@ private fun SchoolIdentityBanner(
                         }
                     }
 
-                    // Logo MTs Alkhairaat Bunyu (Ujung Kanan) + latar biru zamrud transparan 3D serempak
+                    // Logo MTs Al Khairaat Bunyu (Ujung Kanan) + latar biru zamrud transparan 3D serempak
                     Box(
                         modifier = Modifier
                             .size(logoSize)
@@ -1414,7 +1414,7 @@ private fun SchoolIdentityBanner(
                         )
                         Image(
                             painter = painterResource(id = R.drawable.logo_alkhairaat),
-                            contentDescription = "Logo MTs Alkhairaat Bunyu",
+                            contentDescription = "Logo MTs Al Khairaat Bunyu",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()

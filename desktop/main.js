@@ -133,7 +133,7 @@ function createMainWindow() {
     height: 760,
     minWidth: 820,
     minHeight: 600,
-    title: 'Exambro MTs Alkhairaat Bunyu',
+    title: 'Exambro MTs Al Khairaat Bunyu',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     backgroundColor: '#04222D',
     autoHideMenuBar: true,

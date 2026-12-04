@@ -1,8 +1,8 @@
 {
   "name": "exambro-mts-bunyu-desktop",
   "version": "1.0.0",
-  "description": "Exambro CBT MTs Alkhairaat Bunyu - Aplikasi Ujian Aman Desktop (Windows)",
-  "author": "MTs Alkhairaat Bunyu",
+  "description": "Exambro CBT MTs Al Khairaat Bunyu - Aplikasi Ujian Aman Desktop (Windows)",
+  "author": "MTs Al Khairaat Bunyu",
   "license": "MIT",
   "main": "main.js",
   "scripts": {
