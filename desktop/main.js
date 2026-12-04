@@ -135,7 +135,7 @@ function createMainWindow() {
     minHeight: 600,
     title: 'Exambro MTs Alkhairaat Bunyu',
     icon: path.join(__dirname, 'assets', 'icon.png'),
-    backgroundColor: '#0D1F12',
+    backgroundColor: '#04222D',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
