@@ -1249,8 +1249,8 @@ private fun SchoolIdentityBanner(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Logo Kementerian Agama RI (Ujung Kiri Aplikasi) dengan animasi melayang lembut
-                    Surface(
+                    // Logo Kementerian Agama RI (Ujung Kiri Aplikasi) dengan latar transparan
+                    Box(
                         modifier = Modifier
                             .size(logoSize)
                             .graphicsLayer {
@@ -1258,9 +1258,7 @@ private fun SchoolIdentityBanner(
                                 scaleX = logoScale
                                 scaleY = logoScale
                             },
-                        shape = CircleShape,
-                        color = Color.White,
-                        shadowElevation = 4.dp
+                        contentAlignment = Alignment.Center
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.logo_kemenag),
@@ -1268,7 +1266,7 @@ private fun SchoolIdentityBanner(
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(3.dp)
+                                .padding(2.dp)
                         )
                     }
 
@@ -1329,8 +1327,8 @@ private fun SchoolIdentityBanner(
                         }
                     }
 
-                    // Logo MTs Alkhairaat Bunyu (Ujung Kanan) dengan animasi melayang lembut
-                    Surface(
+                    // Logo MTs Alkhairaat Bunyu (Ujung Kanan) dengan latar transparan
+                    Box(
                         modifier = Modifier
                             .size(logoSize)
                             .graphicsLayer {
@@ -1338,9 +1336,7 @@ private fun SchoolIdentityBanner(
                                 scaleX = logoScale
                                 scaleY = logoScale
                             },
-                        shape = CircleShape,
-                        color = Color.White,
-                        shadowElevation = 4.dp
+                        contentAlignment = Alignment.Center
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.logo_alkhairaat),
@@ -1348,7 +1344,7 @@ private fun SchoolIdentityBanner(
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(3.dp)
+                                .padding(2.dp)
                         )
                     }
                 }

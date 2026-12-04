@@ -70,14 +70,7 @@ body {
   height: 72px;
   object-fit: contain;
   flex-shrink: 0;
-}
-
-.banner-logo-circle {
-  border-radius: 50%;
-  background: #0d1f12;
-  border: 2px solid rgba(245, 197, 66, 0.7);
-  padding: 3px;
-  object-fit: cover;
+  background: transparent;
 }
 
 .banner-center {

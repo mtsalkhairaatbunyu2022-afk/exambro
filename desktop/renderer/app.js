@@ -449,7 +449,7 @@
       }
       applyWatermarkStyles();
     };
-    img.src = '../assets/logo_alkhairaat.jpg';
+    img.src = '../assets/logo_alkhairaat.png';
   }
 
   function applyWatermarkStyles() {
