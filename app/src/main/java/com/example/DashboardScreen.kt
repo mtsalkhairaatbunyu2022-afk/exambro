@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -1070,6 +1071,21 @@ fun DashboardScreen(
                                     imageVector = Icons.Filled.Lock,
                                     contentDescription = "Pengaturan Password Keluar Ujian",
                                     tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    refreshDeviceSnapshotAsync()
+                                    updateViewModel.checkAppUpdate(isManual = true)
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("dashboard_refresh_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = "Refresh Status & Cek Pembaruan",
+                                    tint = Color(0xFF1565C0)
                                 )
                             }
                             IconButton(
