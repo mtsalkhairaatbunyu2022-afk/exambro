@@ -38,6 +38,7 @@ jobs:
     outputs:
       build_android: ${{ steps.detect.outputs.build_android }}
       build_desktop: ${{ steps.detect.outputs.build_desktop }}
+      sync_pages: ${{ steps.detect.outputs.sync_pages }}
       version_code: ${{ steps.version.outputs.code }}
       version_name: ${{ steps.version.outputs.name }}
 
@@ -74,6 +75,7 @@ jobs:
 
           BUILD_ANDROID=false
           BUILD_DESKTOP=false
+          SYNC_PAGES=false
 
           if [ "$TARGET_PLATFORM" = "desktop_only" ]; then
             BUILD_DESKTOP=true
@@ -96,6 +98,9 @@ jobs:
             if echo "$CHANGED_FILES" | grep -qE '^desktop/'; then
               BUILD_DESKTOP=true
             fi
+            if echo "$CHANGED_FILES" | grep -qE '^(\.github/workflows/|cloudflare/)'; then
+              SYNC_PAGES=true
+            fi
 
             if [ "$HAS_ANDROID_JSON" = "false" ]; then
               BUILD_ANDROID=true
@@ -105,9 +110,14 @@ jobs:
             fi
           fi
 
+          if [ "$BUILD_ANDROID" = "true" ] || [ "$BUILD_DESKTOP" = "true" ]; then
+            SYNC_PAGES=true
+          fi
+
           echo "build_android=$BUILD_ANDROID" >> "$GITHUB_OUTPUT"
           echo "build_desktop=$BUILD_DESKTOP" >> "$GITHUB_OUTPUT"
-          echo "Decision -> build_android=$BUILD_ANDROID, build_desktop=$BUILD_DESKTOP"
+          echo "sync_pages=$SYNC_PAGES" >> "$GITHUB_OUTPUT"
+          echo "Decision -> build_android=$BUILD_ANDROID, build_desktop=$BUILD_DESKTOP, sync_pages=$SYNC_PAGES"
 
   build-android:
     needs: detect-changes
@@ -249,7 +259,7 @@ jobs:
       needs.detect-changes.result == 'success' &&
       (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') &&
       (needs.build-desktop-windows.result == 'success' || needs.build-desktop-windows.result == 'skipped') &&
-      (needs.detect-changes.outputs.build_android == 'true' || needs.detect-changes.outputs.build_desktop == 'true')
+      (needs.detect-changes.outputs.build_android == 'true' || needs.detect-changes.outputs.build_desktop == 'true' || needs.detect-changes.outputs.sync_pages == 'true')
     runs-on: ubuntu-latest
 
     steps:
@@ -280,13 +290,17 @@ jobs:
           VERSION_NAME: ${{ needs.detect-changes.outputs.version_name }}
           FORCE_UPDATE: ${{ github.event.inputs.force_update || 'false' }}
         run: |
-          mkdir -p dist gh-release-files
+          mkdir -p dist dist/assets gh-release-files
           git fetch origin cloudflare-pages --depth=1 || true
           if git rev-parse origin/cloudflare-pages >/dev/null 2>&1; then
             git archive origin/cloudflare-pages | tar -x -C dist || true
           fi
 
           cp cloudflare/pages/_headers dist/_headers
+          cp -f desktop/assets/logo_kemenag.png dist/assets/logo_kemenag.png
+          cp -f desktop/assets/logo_alkhairaat.png dist/assets/logo_alkhairaat.png
+          cp -f desktop/assets/icon.png dist/assets/icon.png
+          cp -f desktop/assets/icon.ico dist/assets/icon.ico
 
           if [ "$BUILD_ANDROID" = "true" ] && [ -f "release-assets/exambro-release.apk" ]; then
             cp release-assets/exambro-release.apk gh-release-files/exambro-release.apk
@@ -362,7 +376,11 @@ jobs:
           desktop_ver_label = f"v{desktop_data.get('versionName', version_name)} (Build {desktop_data.get('versionCode', version_code)})"
           apk_href = android_data.get("apkUrl", "/exambro-release.apk")
           exe_href = desktop_data.get("windowsExeUrl", exe_url)
-          active_notes = desktop_data.get("releaseNotes") if build_desktop else android_data.get("releaseNotes", notes)
+          active_notes = (
+              desktop_data.get("releaseNotes")
+              if build_desktop
+              else (android_data.get("releaseNotes") or desktop_data.get("releaseNotes") or notes)
+          )
           escaped_notes = html.escape(active_notes or notes)
 
           page_html = f"""<!DOCTYPE html>
@@ -370,26 +388,81 @@ jobs:
           <head>
             <meta charset="UTF-8" />
             <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-            <title>Exambro MTs Alkhairaat Bunyu - Download Center</title>
+            <link rel="icon" type="image/png" href="/assets/logo_alkhairaat.png" />
+            <link rel="apple-touch-icon" href="/assets/logo_alkhairaat.png" />
+            <title>Exambro MTs Al Khairaat Bunyu - Download Center</title>
             <style>
-              body {{ font-family: system-ui, sans-serif; background: #0d1f12; color: #f2f8f3; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; }}
-              .card {{ background: #16301d; border: 1px solid #2e7d32; border-radius: 16px; max-width: 480px; width: 100%; padding: 26px; text-align: center; box-shadow: 0 12px 30px rgba(0,0,0,0.4); }}
-              h1 {{ font-size: 21px; margin-bottom: 6px; color: #7dff6b; }}
-              .subtitle {{ font-size: 13px; color: #f5c542; font-weight: 600; margin-bottom: 12px; }}
-              p {{ font-size: 14px; color: #cbe3cf; line-height: 1.5; margin-bottom: 16px; }}
-              .badges {{ display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }}
-              .badge {{ display: inline-block; background: #1f4b2a; border: 1px solid #4caf50; color: #a5f39c; padding: 4px 12px; border-radius: 99px; font-size: 12px; font-weight: bold; }}
-              .badge-win {{ background: #143659; border-color: #42a5f5; color: #bbdefb; }}
+              body {{
+                font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+                background:
+                  radial-gradient(circle at 18% 15%, rgba(77, 208, 225, 0.24) 0%, transparent 45%),
+                  radial-gradient(circle at 82% 20%, rgba(0, 150, 136, 0.28) 0%, transparent 48%),
+                  radial-gradient(circle at 50% 88%, rgba(2, 119, 189, 0.26) 0%, transparent 52%),
+                  linear-gradient(155deg, #042530 0%, #053845 45%, #042434 100%);
+                color: #eefcff;
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                min-height: 100vh;
+                margin: 0;
+                padding: 20px;
+              }}
+              .card {{
+                background: linear-gradient(135deg, rgba(0, 137, 123, 0.36) 0%, rgba(2, 119, 189, 0.32) 100%);
+                backdrop-filter: blur(18px);
+                border: 1px solid rgba(128, 222, 234, 0.42);
+                border-radius: 20px;
+                max-width: 520px;
+                width: 100%;
+                padding: 28px;
+                text-align: center;
+                box-shadow: 0 16px 38px rgba(0, 12, 20, 0.48), inset 0 1px 0 rgba(224, 247, 250, 0.24);
+              }}
+              .logo-row {{
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 20px;
+                margin-bottom: 16px;
+              }}
+              .logo-3d {{
+                width: 82px;
+                height: 82px;
+                border-radius: 50%;
+                padding: 6px;
+                display: grid;
+                place-items: center;
+                background: radial-gradient(circle at 28% 22%, rgba(77, 208, 225, 0.42) 0%, rgba(0, 137, 123, 0.35) 45%, rgba(2, 119, 189, 0.40) 80%, rgba(0, 77, 64, 0.48) 100%);
+                border: 1.5px solid rgba(128, 222, 234, 0.58);
+                box-shadow: 0 10px 22px rgba(0, 12, 20, 0.44), inset 0 2px 6px rgba(224, 247, 250, 0.48);
+                box-sizing: border-box;
+              }}
+              .logo-3d img {{
+                width: 100%;
+                height: 100%;
+                object-fit: contain;
+                filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.32));
+              }}
+              h1 {{ font-size: 22px; margin: 0 0 6px; color: #ffffff; text-shadow: 0 2px 6px rgba(0,0,0,0.4); }}
+              .subtitle {{ font-size: 13px; color: #ffd54f; font-weight: 700; margin-bottom: 14px; letter-spacing: 0.4px; }}
+              p {{ font-size: 14px; color: #c7eef4; line-height: 1.5; margin: 0 0 18px; }}
+              .badges {{ display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }}
+              .badge {{ display: inline-block; background: rgba(0, 150, 136, 0.32); border: 1px solid #4dd0e1; color: #b2fef7; padding: 5px 12px; border-radius: 99px; font-size: 12px; font-weight: bold; }}
+              .badge-win {{ background: rgba(2, 119, 189, 0.34); border-color: #64b5f6; color: #e1f5fe; }}
               .btn-group {{ display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }}
-              .btn {{ display: block; background: #2e7d32; color: #fff; text-decoration: none; font-weight: bold; padding: 12px 20px; border-radius: 10px; transition: opacity 0.2s; }}
-              .btn:hover {{ opacity: 0.9; }}
-              .btn-win {{ background: #1565c0; }}
+              .btn {{ display: block; background: linear-gradient(135deg, #00897b, #00695c); border: 1px solid rgba(100, 255, 218, 0.45); color: #fff; text-decoration: none; font-weight: bold; padding: 13px 20px; border-radius: 12px; transition: opacity 0.2s, transform 0.1s; }}
+              .btn:hover {{ opacity: 0.94; transform: translateY(-1px); }}
+              .btn-win {{ background: linear-gradient(135deg, #0288d1, #01579b); border-color: rgba(128, 222, 234, 0.5); }}
             </style>
           </head>
           <body>
             <div class="card">
-              <h1>Exambro MTs Alkhairaat Bunyu</h1>
-              <div class="subtitle">Aplikasi CBT Ujian Aman (Android & Windows PC)</div>
+              <div class="logo-row">
+                <div class="logo-3d"><img src="/assets/logo_kemenag.png" alt="Logo Kemenag" /></div>
+                <div class="logo-3d"><img src="/assets/logo_alkhairaat.png" alt="Logo Al Khairaat" /></div>
+              </div>
+              <h1>Exambro MTs Al Khairaat Bunyu</h1>
+              <div class="subtitle">Aplikasi CBT Ujian Aman (Android &amp; Windows PC)</div>
               <div class="badges">
                 <span class="badge">Android: {android_ver_label}</span>
                 <span class="badge badge-win">Windows: {desktop_ver_label}</span>
@@ -420,12 +493,13 @@ jobs:
           git push --force origin cloudflare-pages
 
       - name: Publish Release Assets to GitHub Release (latest)
+        if: needs.detect-changes.outputs.build_android == 'true' || needs.detect-changes.outputs.build_desktop == 'true'
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: "Exambro Latest Release (Build ${{ needs.detect-changes.outputs.version_code }})"
-          body: "Pembaruan Exambro MTs Alkhairaat Bunyu (Android=${{ needs.detect-changes.outputs.build_android }}, Windows=${{ needs.detect-changes.outputs.build_desktop }})."
+          body: "Pembaruan Exambro MTs Al Khairaat Bunyu (Android=${{ needs.detect-changes.outputs.build_android }}, Windows=${{ needs.detect-changes.outputs.build_desktop }})."
           files: gh-release-files/*
           make_latest: true
         env:
