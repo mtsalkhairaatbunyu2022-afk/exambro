@@ -69,7 +69,6 @@
   const btnCloseUpdateX = document.getElementById('btn-close-update-x');
   const btnUpdateLater = document.getElementById('btn-update-later');
   const btnUpdateDownload = document.getElementById('btn-update-download');
-  const btnUpdateLaunch = document.getElementById('btn-update-launch');
   const btnUpdateOpenPortal = document.getElementById('btn-update-open-portal');
 
   let qrStream = null;
@@ -814,7 +813,8 @@
     updateStatusMsg.classList.add('hidden');
     updateProgressWrap.classList.add('hidden');
     btnUpdateDownload.classList.remove('hidden');
-    btnUpdateLaunch.classList.add('hidden');
+    btnUpdateDownload.disabled = false;
+    btnUpdateDownload.textContent = '⬇️ Download & Pasang Otomatis';
     btnCloseUpdateX.classList.toggle('hidden', isForced);
     btnUpdateLater.classList.toggle('hidden', isForced);
     openModal(modalUpdate);
@@ -850,9 +850,16 @@
     } catch (_) {}
   }
 
-  document.getElementById('btn-open-update-modal').addEventListener('click', () => {
-    if (latestUpdateInfo) showUpdateModal(latestUpdateInfo);
-  });
+  const btnOpenUpdateModal = document.getElementById('btn-open-update-modal');
+  if (btnOpenUpdateModal) {
+    btnOpenUpdateModal.addEventListener('click', () => {
+      if (latestUpdateInfo) {
+        showUpdateModal(latestUpdateInfo);
+      } else {
+        runUpdateCheck(true);
+      }
+    });
+  }
 
   document.getElementById('btn-manual-check-update').addEventListener('click', () => {
     runUpdateCheck(true);
@@ -905,7 +912,7 @@
       latestUpdateInfo.remoteVersionName
     );
     btnUpdateDownload.disabled = false;
-    btnUpdateDownload.textContent = '⬇️ Download .exe Terbaru';
+    btnUpdateDownload.textContent = '⬇️ Download & Pasang Otomatis';
 
     if (res.ok) {
       downloadedUpdatePath = res.filePath;
@@ -914,24 +921,19 @@
       updateStatusMsg.className = 'success-text';
       updateStatusMsg.classList.remove('hidden');
       btnUpdateDownload.classList.add('hidden');
-      btnUpdateLaunch.classList.add('hidden');
 
       // Automatically launch the downloaded installer/exe and quit current instance
       setTimeout(async () => {
-        await api.launchUpdateExe(downloadedUpdatePath);
+        const launchRes = await api.launchUpdateExe(downloadedUpdatePath);
+        if (launchRes && !launchRes.ok) {
+          updateStatusMsg.textContent = `❌ ${launchRes.error || 'Silakan buka file dari folder Downloads.'}`;
+          updateStatusMsg.className = 'error-text';
+          updateStatusMsg.classList.remove('hidden');
+          btnUpdateDownload.classList.remove('hidden');
+        }
       }, 400);
     } else {
       updateStatusMsg.textContent = `❌ ${res.error || 'Gagal mengunduh.'} Silakan klik "Portal Web" untuk mengunduh lewat browser.`;
-      updateStatusMsg.className = 'error-text';
-      updateStatusMsg.classList.remove('hidden');
-    }
-  });
-
-  btnUpdateLaunch.addEventListener('click', async () => {
-    if (!downloadedUpdatePath) return;
-    const res = await api.launchUpdateExe(downloadedUpdatePath);
-    if (!res.ok) {
-      updateStatusMsg.textContent = `❌ ${res.error || 'Silakan buka file dari folder Downloads.'}`;
       updateStatusMsg.className = 'error-text';
       updateStatusMsg.classList.remove('hidden');
     }
