@@ -1622,8 +1622,14 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.databaseEnabled = true
+                    settings.loadsImagesAutomatically = true
+                    settings.loadWithOverviewMode = true
+                    settings.useWideViewPort = true
                     settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                     settings.setSupportZoom(true)
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                         settings.isAlgorithmicDarkeningAllowed = false
                     } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
