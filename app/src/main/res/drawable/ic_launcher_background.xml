@@ -14,10 +14,10 @@
                 android:startY="0"
                 android:type="linear">
                 <item
-                    android:color="#0F3D6F"
+                    android:color="#064252"
                     android:offset="0.0" />
                 <item
-                    android:color="#031B3A"
+                    android:color="#021A26"
                     android:offset="1.0" />
             </gradient>
         </aapt:attr>
