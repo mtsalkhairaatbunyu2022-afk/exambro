@@ -137,6 +137,7 @@ function createMainWindow() {
     icon: path.join(__dirname, 'assets', 'icon.png'),
     backgroundColor: '#04222D',
     autoHideMenuBar: true,
+    contentProtection: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
