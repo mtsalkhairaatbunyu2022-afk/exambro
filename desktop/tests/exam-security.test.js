@@ -138,3 +138,14 @@ test('evaluateUpdateResponse detects newer versionCode and extracts windowsExeUr
   assert.equal(same.hasUpdate, false);
   assert.equal(compareSemver('1.0.38', '1.0.37'), 1);
 });
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+test('every getElementById reference in renderer app.js exists in index.html', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '../renderer/app.js'), 'utf8');
+  const ids = [...js.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)].map((m) => m[1]);
+  const missing = ids.filter((id) => !html.includes(`id="${id}"`));
+  assert.deepEqual(missing, []);
+});
