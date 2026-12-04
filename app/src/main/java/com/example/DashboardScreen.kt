@@ -23,6 +23,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -94,6 +95,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1212,34 +1215,57 @@ private fun SchoolIdentityBanner(
                     else -> 18.sp
                 }
 
-                // Sentuhan animasi halus: efek melayang lembut (floating) dan breathing scale
+                // Sentuhan animasi 3D bersamaan: kedua logo + background biru zamrud transparan bergerak serempak
                 val infiniteTransition = rememberInfiniteTransition(label = "banner_logos_motion")
-                val leftLogoFloat by infiniteTransition.animateFloat(
-                    initialValue = -3f,
-                    targetValue = 3f,
+                val syncedLogoFloat by infiniteTransition.animateFloat(
+                    initialValue = -4f,
+                    targetValue = 4f,
                     animationSpec = infiniteRepeatable(
                         animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
                         repeatMode = RepeatMode.Reverse
                     ),
-                    label = "left_logo_float"
-                )
-                val rightLogoFloat by infiniteTransition.animateFloat(
-                    initialValue = 3f,
-                    targetValue = -3f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "right_logo_float"
+                    label = "synced_logo_float"
                 )
                 val logoScale by infiniteTransition.animateFloat(
-                    initialValue = 0.97f,
-                    targetValue = 1.03f,
+                    initialValue = 0.96f,
+                    targetValue = 1.04f,
                     animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
+                        animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
                         repeatMode = RepeatMode.Reverse
                     ),
                     label = "logo_scale"
+                )
+                val logoTiltX by infiniteTransition.animateFloat(
+                    initialValue = -5f,
+                    targetValue = 5f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "logo_tilt_x"
+                )
+
+                val emeraldBlue3DBody = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0x5C4DD0E1),
+                        Color(0x5400897B),
+                        Color(0x660D47A1)
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(180f, 180f)
+                )
+                val emeraldBlue3DBorder = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xAA80DEEA),
+                        Color(0x7026A69A),
+                        Color(0x66004D40)
+                    )
+                )
+                val topGlassSheen = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.24f),
+                        Color.Transparent
+                    )
                 )
 
                 Row(
@@ -1249,24 +1275,40 @@ private fun SchoolIdentityBanner(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Logo Kementerian Agama RI (Ujung Kiri Aplikasi) dengan latar transparan
+                    // Logo Kementerian Agama RI (Ujung Kiri) + latar biru zamrud transparan 3D serempak
                     Box(
                         modifier = Modifier
                             .size(logoSize)
                             .graphicsLayer {
-                                translationY = leftLogoFloat
+                                translationY = syncedLogoFloat
                                 scaleX = logoScale
                                 scaleY = logoScale
-                            },
+                                rotationX = logoTiltX
+                                cameraDistance = 12f * density
+                            }
+                            .shadow(
+                                elevation = 8.dp,
+                                shape = CircleShape,
+                                ambientColor = Color(0xFF00695C),
+                                spotColor = Color(0xFF0288D1)
+                            )
+                            .clip(CircleShape)
+                            .background(emeraldBlue3DBody)
+                            .border(width = 1.5.dp, brush = emeraldBlue3DBorder, shape = CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(topGlassSheen)
+                        )
                         Image(
                             painter = painterResource(id = R.drawable.logo_kemenag),
                             contentDescription = "Logo Kementerian Agama RI",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(2.dp)
+                                .padding(7.dp)
                         )
                     }
 
@@ -1327,24 +1369,40 @@ private fun SchoolIdentityBanner(
                         }
                     }
 
-                    // Logo MTs Alkhairaat Bunyu (Ujung Kanan) dengan latar transparan
+                    // Logo MTs Alkhairaat Bunyu (Ujung Kanan) + latar biru zamrud transparan 3D serempak
                     Box(
                         modifier = Modifier
                             .size(logoSize)
                             .graphicsLayer {
-                                translationY = rightLogoFloat
+                                translationY = syncedLogoFloat
                                 scaleX = logoScale
                                 scaleY = logoScale
-                            },
+                                rotationX = logoTiltX
+                                cameraDistance = 12f * density
+                            }
+                            .shadow(
+                                elevation = 8.dp,
+                                shape = CircleShape,
+                                ambientColor = Color(0xFF00695C),
+                                spotColor = Color(0xFF0288D1)
+                            )
+                            .clip(CircleShape)
+                            .background(emeraldBlue3DBody)
+                            .border(width = 1.5.dp, brush = emeraldBlue3DBorder, shape = CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(topGlassSheen)
+                        )
                         Image(
                             painter = painterResource(id = R.drawable.logo_alkhairaat),
                             contentDescription = "Logo MTs Alkhairaat Bunyu",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(2.dp)
+                                .padding(7.dp)
                         )
                     }
                 }
