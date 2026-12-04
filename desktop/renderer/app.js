@@ -44,6 +44,9 @@
   const modalExitExam = document.getElementById('modal-exit-exam');
   const exitExamForm = document.getElementById('exit-exam-form');
   const exitPasswordInput = document.getElementById('exit-password-input');
+  const btnToggleExitPassword = document.getElementById('btn-toggle-exit-password');
+  const iconEyeOpen = document.getElementById('icon-eye-open');
+  const iconEyeClosed = document.getElementById('icon-eye-closed');
   const exitErrorText = document.getElementById('exit-error-text');
   const exitHintText = document.getElementById('exit-hint-text');
 
@@ -850,6 +853,28 @@
     });
   });
 
+  function setExitPasswordVisible(visible) {
+    exitPasswordInput.type = visible ? 'text' : 'password';
+    if (iconEyeOpen && iconEyeClosed) {
+      iconEyeOpen.classList.toggle('hidden', visible);
+      iconEyeClosed.classList.toggle('hidden', !visible);
+    }
+    if (btnToggleExitPassword) {
+      btnToggleExitPassword.setAttribute(
+        'aria-label',
+        visible ? 'Sembunyikan password' : 'Tampilkan password'
+      );
+    }
+  }
+
+  if (btnToggleExitPassword) {
+    btnToggleExitPassword.addEventListener('click', () => {
+      const nextVisible = exitPasswordInput.type === 'password';
+      setExitPasswordVisible(nextVisible);
+      exitPasswordInput.focus();
+    });
+  }
+
   // --- Exam Exit Flow ---
   async function openExitExamModal() {
     const sec = await api.getSecurityConfig();
@@ -860,6 +885,7 @@
     }
 
     exitPasswordInput.value = '';
+    setExitPasswordVisible(false);
     exitErrorText.classList.add('hidden');
     exitHintText.textContent = hasCapturedFormPassword
       ? 'Masukkan Password / Token Ujian yang tertulis di Google Form untuk keluar.'

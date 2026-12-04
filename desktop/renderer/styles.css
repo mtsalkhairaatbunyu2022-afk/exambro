@@ -599,6 +599,38 @@ body {
   border-color: var(--accent-bright);
 }
 
+.password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-wrap input {
+  width: 100%;
+  padding-right: 44px;
+}
+
+.btn-eye-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: #b9d4be;
+  border-radius: 7px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.btn-eye-toggle:hover {
+  background: rgba(125, 255, 107, 0.14);
+  color: #ffffff;
+}
+
 .toggle-row {
   display: flex;
   justify-content: space-between;
