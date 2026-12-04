@@ -180,7 +180,7 @@ function getAntiCopyScript() {
         if (el.querySelector && el.querySelector('input, textarea, [role="listitem"], [role="radiogroup"], [role="listbox"]')) {
           return false;
         }
-        var text = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+        var text = (el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
         return text.length > 0 && text.length <= 160 && isProtectedText(text);
       }
 
@@ -218,13 +218,19 @@ function getAntiCopyScript() {
       function lockNoticeLinks(doc) {
         if (!doc) return;
         try {
-          var candidates = doc.querySelectorAll('a, [role="link"], [role="button"], span, div, p');
+          var candidates = doc.querySelectorAll('a[href], [role="link"], [role="button"], span[jsaction], [data-exambro-locked-link="true"]');
           for (var i = 0; i < candidates.length; i++) {
             var el = candidates[i];
+            if (el.getAttribute && (el.getAttribute('data-exambro-checked') === '1' || el.getAttribute('data-exambro-locked-link') === 'true')) {
+              continue;
+            }
             if (isProtectedNoticeLink(el)) {
               if (el.tagName && (el.tagName.toUpperCase() === 'DIV' || el.tagName.toUpperCase() === 'SECTION')) {
-                var txt = (el.innerText || '').replace(/\\s+/g, ' ').trim().toLowerCase();
-                if (txt.length > 160) continue;
+                var txt = (el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                if (txt.length > 160) {
+                  el.setAttribute('data-exambro-checked', '1');
+                  continue;
+                }
               }
               neutralizeElement(el);
               if (el.querySelectorAll) {
@@ -233,6 +239,8 @@ function getAntiCopyScript() {
                   neutralizeElement(inner[j]);
                 }
               }
+            } else if (el.setAttribute) {
+              el.setAttribute('data-exambro-checked', '1');
             }
           }
         } catch (_) {}
@@ -242,8 +250,15 @@ function getAntiCopyScript() {
         var cur = node;
         var depth = 0;
         while (cur && depth < 6) {
-          if (cur.nodeType === 1 && isProtectedNoticeLink(cur)) {
-            return cur;
+          if (cur.nodeType === 1) {
+            if (cur.getAttribute && cur.getAttribute('data-exambro-locked-link') === 'true') {
+              return cur;
+            }
+            var tag = cur.tagName ? cur.tagName.toUpperCase() : '';
+            var role = cur.getAttribute ? cur.getAttribute('role') : '';
+            if ((tag === 'A' || role === 'link' || role === 'button') && isProtectedNoticeLink(cur)) {
+              return cur;
+            }
           }
           cur = cur.parentNode;
           depth++;
@@ -293,10 +308,8 @@ function getAntiCopyScript() {
                 return false;
               }
             };
-            var evtTarget = win || doc;
-            var lockedEvents = ['click', 'auxclick', 'dblclick', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'keydown'];
+            var lockedEvents = ['click', 'auxclick', 'dblclick', 'keydown'];
             for (var k = 0; k < lockedEvents.length; k++) {
-              evtTarget.addEventListener(lockedEvents[k], blockLockedLinkEvent, true);
               doc.addEventListener(lockedEvents[k], blockLockedLinkEvent, true);
             }
             doc.addEventListener('copy', blockEvent, true);
@@ -323,12 +336,19 @@ function getAntiCopyScript() {
       if (!window.__exambroNoticeObserverInstalled && typeof MutationObserver !== 'undefined') {
         window.__exambroNoticeObserverInstalled = true;
         var lockTimer = null;
-        var observer = new MutationObserver(function() {
-          if (lockTimer) return;
+        var observer = new MutationObserver(function(mutations) {
+          var hasAdded = false;
+          for (var m = 0; m < mutations.length; m++) {
+            if (mutations[m].addedNodes && mutations[m].addedNodes.length > 0) {
+              hasAdded = true;
+              break;
+            }
+          }
+          if (!hasAdded || lockTimer) return;
           lockTimer = setTimeout(function() {
             lockTimer = null;
-            applyAntiCopyToDoc(document);
-          }, 160);
+            lockNoticeLinks(document);
+          }, 400);
         });
         var root = document.documentElement || document.body;
         if (root) {
@@ -421,7 +441,7 @@ function getFormExtractorScript() {
         }
         var radio = item.querySelector('div[role="radio"][aria-checked="true"]');
         if (radio) {
-          var rv = cleanCandidateValue(radio.getAttribute('data-value') || radio.innerText || radio.textContent);
+          var rv = cleanCandidateValue(radio.getAttribute('data-value') || radio.textContent);
           if (rv) return rv;
         }
         var selectedOpts = item.querySelectorAll(
@@ -430,13 +450,13 @@ function getFormExtractorScript() {
         for (var i = 0; i < selectedOpts.length; i++) {
           var opt = selectedOpts[i];
           var labelSpan = opt.querySelector('.vRMGwf, span');
-          var rawOpt = opt.getAttribute('data-value') || (labelSpan ? labelSpan.innerText : '') || opt.innerText || opt.textContent;
+          var rawOpt = opt.getAttribute('data-value') || (labelSpan ? labelSpan.textContent : '') || opt.textContent;
           var ov = cleanCandidateValue(rawOpt);
           if (ov) return ov;
         }
         var combobox = item.querySelector('div[role="combobox"]');
         if (combobox) {
-          var cv = cleanCandidateValue(combobox.innerText || combobox.textContent);
+          var cv = cleanCandidateValue(combobox.textContent);
           if (cv) return cv;
         }
         return '';
@@ -477,8 +497,8 @@ function getFormExtractorScript() {
         for (var i = 0; i < items.length; i++) {
           var item = items[i];
           var headingEl = item.querySelector('[role="heading"], .M7eMe, .HoXoMd');
-          var headingText = headingEl ? (headingEl.innerText || headingEl.textContent || '') : '';
-          var rawItemText = (item.innerText || item.textContent || '');
+          var headingText = headingEl ? (headingEl.textContent || '') : '';
+          var rawItemText = headingText ? '' : (item.textContent || '');
           var titleText = (headingText || rawItemText).replace(/\\s+/g, ' ').trim().toLowerCase();
           var textInput = item.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea');
           var inputHint = textInput ? ((textInput.getAttribute('aria-label') || '') + ' ' + (textInput.getAttribute('placeholder') || '')).toLowerCase() : '';
@@ -523,13 +543,16 @@ function getFormExtractorScript() {
       extractFormFields();
       if (!window.__exambroFieldExtractorInstalled) {
         window.__exambroFieldExtractorInstalled = true;
+        var debounceTimer = null;
         var scheduleExtract = function() {
-          setTimeout(extractFormFields, 80);
-          setTimeout(extractFormFields, 320);
+          if (debounceTimer) clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(function() {
+            debounceTimer = null;
+            extractFormFields();
+          }, 300);
         };
         document.addEventListener('input', scheduleExtract, true);
         document.addEventListener('change', scheduleExtract, true);
-        document.addEventListener('keyup', scheduleExtract, true);
         document.addEventListener('click', scheduleExtract, true);
         if (typeof MutationObserver !== 'undefined') {
           var extractTimer = null;
@@ -538,14 +561,14 @@ function getFormExtractorScript() {
             extractTimer = setTimeout(function() {
               extractTimer = null;
               extractFormFields();
-            }, 220);
+            }, 400);
           });
           var rootEl = document.body || document.documentElement;
           if (rootEl) {
             obs.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'aria-checked'] });
           }
         }
-        setInterval(extractFormFields, 900);
+        setInterval(extractFormFields, 3500);
       }
     })();
   `;

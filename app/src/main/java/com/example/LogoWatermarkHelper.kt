@@ -20,7 +20,7 @@ object LogoWatermarkHelper {
      */
     fun createTransparentWatermarkBitmap(
         context: Context,
-        @DrawableRes resId: Int = R.drawable.logo_alkhairaat
+        @DrawableRes resId: Int = R.drawable.ic_launcher_alkhairaat
     ): Bitmap? {
         val existing = cachedBitmap
         if (existing != null && !existing.isRecycled && cachedResId == resId) {
@@ -31,6 +31,14 @@ object LogoWatermarkHelper {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val decoded = BitmapFactory.decodeResource(context.resources, resId, options) ?: return null
+
+        // Main app icon drawable already has crisp transparent corners and vibrant glass colors
+        if (resId == R.drawable.ic_launcher_alkhairaat) {
+            cachedResId = resId
+            cachedBitmap = decoded
+            return decoded
+        }
+
         val mutable = if (decoded.config == Bitmap.Config.ARGB_8888 && decoded.isMutable) {
             decoded
         } else {

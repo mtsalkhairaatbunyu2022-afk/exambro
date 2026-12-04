@@ -287,172 +287,20 @@
     return { ok: webOk, engine: webOk ? 'web-speech-local' : 'beep-only' };
   }
 
-  // --- Transparent Enhanced Al Khairaat Watermark (Mirrors LogoWatermarkHelper.kt) ---
-  function rgbToHsv(r, g, b) {
-    const rn = r / 255;
-    const gn = g / 255;
-    const bn = b / 255;
-    const max = Math.max(rn, gn, bn);
-    const min = Math.min(rn, gn, bn);
-    const d = max - min;
-    let h = 0;
-    const s = max === 0 ? 0 : d / max;
-    const v = max;
-
-    if (d !== 0) {
-      if (max === rn) h = ((gn - bn) / d) % 6;
-      else if (max === gn) h = (bn - rn) / d + 2;
-      else h = (rn - gn) / d + 4;
-      h *= 60;
-      if (h < 0) h += 360;
-    }
-    return [h, s, v];
-  }
-
-  function hsvToRgb(h, s, v) {
-    const c = v * s;
-    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-    const m = v - c;
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    if (h < 60) [r, g, b] = [c, x, 0];
-    else if (h < 120) [r, g, b] = [x, c, 0];
-    else if (h < 180) [r, g, b] = [0, c, x];
-    else if (h < 240) [r, g, b] = [0, x, c];
-    else if (h < 300) [r, g, b] = [x, 0, c];
-    else [r, g, b] = [c, 0, x];
-    return [
-      Math.round((r + m) * 255),
-      Math.round((g + m) * 255),
-      Math.round((b + m) * 255)
-    ];
-  }
-
+  // --- Main App Icon Watermark (matches ic_launcher_alkhairaat / icon.png) ---
   function buildTransparentLogoWatermark() {
     const img = new Image();
     img.onload = () => {
-      const w = img.naturalWidth || 200;
-      const h = img.naturalHeight || 200;
+      const w = img.naturalWidth || 512;
+      const h = img.naturalHeight || 512;
       logoCanvas.width = w;
       logoCanvas.height = h;
       const ctx = logoCanvas.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
       ctx.drawImage(img, 0, 0, w, h);
-
-      const imageData = ctx.getImageData(0, 0, w, h);
-      const data = imageData.data;
-      const total = w * h;
-      const visited = new Uint8Array(total);
-      const cleared = new Uint8Array(total);
-      const queue = new Int32Array(total);
-      let head = 0;
-      let tail = 0;
-
-      const isDarkOuter = (idx) => {
-        const p = idx * 4;
-        if (data[p + 3] <= 15) return true;
-        return data[p] <= 52 && data[p + 1] <= 52 && data[p + 2] <= 52;
-      };
-
-      const enqueue = (x, y) => {
-        if (x < 0 || x >= w || y < 0 || y >= h) return;
-        const idx = y * w + x;
-        if (visited[idx]) return;
-        visited[idx] = 1;
-        if (isDarkOuter(idx)) {
-          cleared[idx] = 1;
-          data[idx * 4 + 3] = 0;
-          queue[tail++] = idx;
-        }
-      };
-
-      for (let x = 0; x < w; x++) {
-        enqueue(x, 0);
-        enqueue(x, h - 1);
-      }
-      for (let y = 1; y < h - 1; y++) {
-        enqueue(0, y);
-        enqueue(w - 1, y);
-      }
-
-      while (head < tail) {
-        const idx = queue[head++];
-        const x = idx % w;
-        const y = (idx / w) | 0;
-        enqueue(x - 1, y);
-        enqueue(x + 1, y);
-        enqueue(x, y - 1);
-        enqueue(x, y + 1);
-      }
-
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const idx = y * w + x;
-          const p = idx * 4;
-          if (!cleared[idx]) {
-            const touches =
-              (x > 0 && cleared[idx - 1]) ||
-              (x < w - 1 && cleared[idx + 1]) ||
-              (y > 0 && cleared[idx - w]) ||
-              (y < h - 1 && cleared[idx + w]);
-            if (touches) {
-              const maxCh = Math.max(data[p], data[p + 1], data[p + 2]);
-              if (maxCh <= 85) {
-                data[p + 3] = Math.round(data[p + 3] * (maxCh / 85));
-              }
-            }
-          }
-          if (data[p + 3] > 0) {
-            const [hue, sat, val] = rgbToHsv(data[p], data[p + 1], data[p + 2]);
-            if (sat > 0.15) {
-              let nextHue = hue;
-              const nextSat = Math.min(1, sat * 1.45);
-              let nextVal = val;
-              if (hue >= 40 && hue <= 75) {
-                nextHue = Math.max(36, hue - 8);
-                nextVal = Math.min(1, val * 0.86);
-              } else if (hue >= 85 && hue <= 165) {
-                nextVal = Math.min(1, val * 0.9);
-              }
-              const [nr, ng, nb] = hsvToRgb(nextHue, nextSat, nextVal);
-              data[p] = nr;
-              data[p + 1] = ng;
-              data[p + 2] = nb;
-            }
-          }
-        }
-      }
-
-      ctx.putImageData(imageData, 0, 0);
-
-      // Trim empty outer margins so logo emblem scales cleanly to laptop/desktop screen
-      let minX = w;
-      let minY = h;
-      let maxX = -1;
-      let maxY = -1;
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          if (data[(y * w + x) * 4 + 3] > 8) {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-      if (maxX >= minX && maxY >= minY) {
-        const cropW = maxX - minX + 1;
-        const cropH = maxY - minY + 1;
-        if (cropW < w || cropH < h) {
-          const cropped = ctx.getImageData(minX, minY, cropW, cropH);
-          logoCanvas.width = cropW;
-          logoCanvas.height = cropH;
-          ctx.putImageData(cropped, 0, 0);
-        }
-      }
       applyWatermarkStyles();
     };
-    img.src = '../assets/logo_alkhairaat.png';
+    img.src = '../assets/icon.png';
   }
 
   function applyWatermarkStyles() {
@@ -481,7 +329,14 @@
     }
   }
 
-  window.addEventListener('resize', applyWatermarkStyles);
+  let resizeRaf = null;
+  window.addEventListener('resize', () => {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = null;
+      applyWatermarkStyles();
+    });
+  });
   buildTransparentLogoWatermark();
 
   // --- Modal Helpers ---

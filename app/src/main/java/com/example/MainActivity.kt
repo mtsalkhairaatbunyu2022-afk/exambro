@@ -936,7 +936,7 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                 if (el.querySelector && el.querySelector('input, textarea, [role="listitem"], [role="radiogroup"], [role="listbox"]')) {
                     return false;
                 }
-                var text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                var text = (el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
                 if (text.length > 0 && text.length <= 160 && isProtectedText(text)) {
                     return true;
                 }
@@ -945,17 +945,13 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
 
             function neutralizeElement(el) {
                 if (!el || el.nodeType !== 1) return;
+                if (el.getAttribute && el.getAttribute('data-exambro-locked-link') === 'true') return;
                 if (el.querySelector && el.querySelector('input, textarea, [role="listitem"], [role="radiogroup"], [role="listbox"]')) {
                     return;
                 }
                 try {
                     if (el.tagName && el.tagName.toUpperCase() === 'A') {
-                        var win = el.ownerDocument && el.ownerDocument.defaultView ? el.ownerDocument.defaultView : window;
                         if (!el.getAttribute('data-exambro-styled')) {
-                            var cs = win.getComputedStyle ? win.getComputedStyle(el) : null;
-                            if (cs && cs.color) {
-                                el.style.setProperty('color', cs.color, 'important');
-                            }
                             el.style.setProperty('text-decoration', 'underline', 'important');
                             el.setAttribute('data-exambro-styled', 'true');
                         }
@@ -970,15 +966,9 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                     el.style.setProperty('pointer-events', 'none', 'important');
                     el.style.setProperty('cursor', 'default', 'important');
                     el.style.setProperty('-webkit-tap-highlight-color', 'transparent', 'important');
-                    if (el.hasAttribute('jsaction')) {
-                        el.removeAttribute('jsaction');
-                    }
-                    if (el.hasAttribute('target')) {
-                        el.removeAttribute('target');
-                    }
-                    if (el.hasAttribute('role')) {
-                        el.removeAttribute('role');
-                    }
+                    if (el.hasAttribute('jsaction')) el.removeAttribute('jsaction');
+                    if (el.hasAttribute('target')) el.removeAttribute('target');
+                    if (el.hasAttribute('role')) el.removeAttribute('role');
                     el.onclick = function(ev) {
                         if (ev) {
                             ev.preventDefault();
@@ -993,26 +983,14 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
             function lockNoticeLinks(doc) {
                 if (!doc) return;
                 try {
-                    // 1. Lock direct links, buttons, jsaction elements matching protected text or URLs
-                    var candidates = doc.querySelectorAll('a, [role="link"], [role="button"], span, div, p');
+                    var candidates = doc.querySelectorAll('a[href], [role="link"], [role="button"], span[jsaction], [data-exambro-locked-link="true"]');
                     for (var i = 0; i < candidates.length; i++) {
                         var el = candidates[i];
+                        if (el.getAttribute && el.getAttribute('data-exambro-checked') === '1') continue;
                         if (isProtectedNoticeLink(el)) {
-                            // Only neutralize container if it doesn't wrap extra non-notice sections
-                            var hasChildrenNotice = false;
-                            if (el.tagName && (el.tagName.toUpperCase() === 'DIV' || el.tagName.toUpperCase() === 'SECTION')) {
-                                var txt = (el.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
-                                if (txt.length > 160) continue;
-                            }
                             neutralizeElement(el);
-                            // Also neutralize all descendants (e.g. inner spans/links inside the autosave notice bar)
-                            if (el.querySelectorAll) {
-                                var inner = el.querySelectorAll('*');
-                                for (var j = 0; j < inner.length; j++) {
-                                    neutralizeElement(inner[j]);
-                                }
-                            }
                         }
+                        if (el.setAttribute) el.setAttribute('data-exambro-checked', '1');
                     }
                 } catch (err) {}
             }
@@ -1021,8 +999,17 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                 var cur = node;
                 var depth = 0;
                 while (cur && depth < 6) {
-                    if (cur.nodeType === 1 && isProtectedNoticeLink(cur)) {
-                        return cur;
+                    if (cur.nodeType === 1 && cur.getAttribute) {
+                        if (cur.getAttribute('data-exambro-locked-link') === 'true') return cur;
+                        var href = cur.getAttribute('href') || cur.getAttribute('data-orig-href') || '';
+                        if (href) {
+                            var hLow = href.toLowerCase();
+                            if (hLow.indexOf('accounts.google.com') !== -1 ||
+                                hLow.indexOf('support.google.com') !== -1 ||
+                                hLow.indexOf('policies.google.com') !== -1) {
+                                return cur;
+                            }
+                        }
                     }
                     cur = cur.parentNode;
                     depth++;
@@ -1072,10 +1059,8 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                                 return false;
                             }
                         };
-                        var evtTarget = win || doc;
-                        var lockedEvents = ['click', 'auxclick', 'dblclick', 'touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'keydown'];
+                        var lockedEvents = ['click', 'auxclick', 'dblclick', 'keydown'];
                         for (var k = 0; k < lockedEvents.length; k++) {
-                            evtTarget.addEventListener(lockedEvents[k], blockLockedLinkEvent, true);
                             doc.addEventListener(lockedEvents[k], blockLockedLinkEvent, true);
                         }
                         doc.addEventListener('copy', blockEvent, true);
@@ -1100,25 +1085,22 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                                 return false;
                             }
                         }, true);
-                        doc.addEventListener('selectionchange', function() {
-                            var active = doc.activeElement;
-                            var tag = active && active.tagName ? active.tagName.toUpperCase() : '';
-                            if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !(active && active.isContentEditable)) {
-                                var sel = win && win.getSelection ? win.getSelection() : null;
-                                if (sel && !sel.isCollapsed) {
-                                    sel.removeAllRanges();
-                                }
-                            }
-                        }, true);
 
                         if (typeof MutationObserver !== 'undefined' && doc.documentElement) {
                             var lockTimer = null;
-                            var observer = new MutationObserver(function() {
-                                if (lockTimer) return;
+                            var observer = new MutationObserver(function(mutations) {
+                                var hasAdded = false;
+                                for (var m = 0; m < mutations.length; m++) {
+                                    if (mutations[m].addedNodes && mutations[m].addedNodes.length > 0) {
+                                        hasAdded = true;
+                                        break;
+                                    }
+                                }
+                                if (!hasAdded || lockTimer) return;
                                 lockTimer = setTimeout(function() {
                                     lockTimer = null;
                                     lockNoticeLinks(doc);
-                                }, 180);
+                                }, 420);
                             });
                             observer.observe(doc.documentElement, { childList: true, subtree: true });
                         }
@@ -1126,24 +1108,6 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                 } catch (err) {}
             }
             applyAntiCopyToDoc(document);
-            if (!window.__exambroSelectionGuard) {
-                window.__exambroSelectionGuard = setInterval(function() {
-                    var active = document.activeElement;
-                    var tag = active && active.tagName ? active.tagName.toUpperCase() : '';
-                    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !(active && active.isContentEditable)) {
-                        var sel = window.getSelection();
-                        if (sel && !sel.isCollapsed) {
-                            sel.removeAllRanges();
-                        }
-                    }
-                    var frames = document.querySelectorAll('iframe');
-                    for (var i = 0; i < frames.length; i++) {
-                        try {
-                            applyAntiCopyToDoc(frames[i].contentDocument);
-                        } catch (e) {}
-                    }
-                }, 2000);
-            }
         })();
         """.trimIndent(),
         null
@@ -1694,9 +1658,8 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                     for (var i = 0; i < items.length; i++) {
                                         var item = items[i];
                                         var headingEl = item.querySelector('[role="heading"], .M7eMe, .HoXoMd');
-                                        var headingText = headingEl ? (headingEl.innerText || headingEl.textContent || '') : '';
-                                        var rawItemText = (item.innerText || item.textContent || '');
-                                        var titleText = (headingText || rawItemText).replace(/\s+/g, ' ').trim().toLowerCase();
+                                        var headingText = headingEl ? (headingEl.textContent || '') : '';
+                                        var titleText = (headingText || item.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
                                         var textInput = item.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea');
                                         var inputHint = textInput ? ((textInput.getAttribute('aria-label') || '') + ' ' + (textInput.getAttribute('placeholder') || '')).toLowerCase() : '';
 
@@ -1710,14 +1673,14 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                                 } else {
                                                     var pwdOpt = item.querySelector('div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"]');
                                                     if (pwdOpt) {
-                                                        var optVal = pwdOpt.getAttribute('data-value') || pwdOpt.innerText || '';
+                                                        var optVal = pwdOpt.getAttribute('data-value') || pwdOpt.textContent || '';
                                                         if (optVal && optVal.trim() !== '' && optVal.toLowerCase().indexOf('pilih') === -1) {
                                                             pwdVal = optVal.trim();
                                                         }
                                                     } else {
                                                         var pwdCombo = item.querySelector('div[role="combobox"]');
-                                                        if (pwdCombo && pwdCombo.innerText && pwdCombo.innerText.trim() !== '' && pwdCombo.innerText.toLowerCase().indexOf('pilih') === -1) {
-                                                            pwdVal = pwdCombo.innerText.trim();
+                                                        if (pwdCombo && pwdCombo.textContent && pwdCombo.textContent.trim() !== '' && pwdCombo.textContent.toLowerCase().indexOf('pilih') === -1) {
+                                                            pwdVal = pwdCombo.textContent.trim();
                                                         }
                                                     }
                                                 }
@@ -1736,7 +1699,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                             }
                                             var radio = item.querySelector('div[role="radio"][aria-checked="true"]');
                                             if (radio) {
-                                                var rVal = radio.getAttribute('data-value') || radio.innerText;
+                                                var rVal = radio.getAttribute('data-value') || radio.textContent;
                                                 if (rVal && rVal.trim() !== '') {
                                                     notifyName(rVal);
                                                     nameSent = true;
@@ -1745,7 +1708,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                             }
                                             var option = item.querySelector('div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"]');
                                             if (option) {
-                                                var oVal = option.getAttribute('data-value') || option.innerText;
+                                                var oVal = option.getAttribute('data-value') || option.textContent;
                                                 if (oVal && oVal.trim() !== '' && oVal.toLowerCase().indexOf('pilih') === -1) {
                                                     notifyName(oVal);
                                                     nameSent = true;
@@ -1754,7 +1717,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                             }
                                             var combobox = item.querySelector('div[role="combobox"]');
                                             if (combobox) {
-                                                var cVal = combobox.innerText;
+                                                var cVal = combobox.textContent;
                                                 if (cVal && cVal.trim() !== '' && cVal.toLowerCase().indexOf('pilih') === -1) {
                                                     notifyName(cVal);
                                                     nameSent = true;
@@ -1775,11 +1738,18 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                 extractFormFields();
                                 if (!window.__exambroFieldExtractorInstalled) {
                                     window.__exambroFieldExtractorInstalled = true;
-                                    document.addEventListener('input', extractFormFields, true);
-                                    document.addEventListener('change', extractFormFields, true);
-                                    document.addEventListener('keyup', extractFormFields, true);
-                                    document.addEventListener('click', extractFormFields, true);
-                                    setInterval(extractFormFields, 1000);
+                                    var extractDebounce = null;
+                                    var scheduleExtract = function() {
+                                        if (extractDebounce) clearTimeout(extractDebounce);
+                                        extractDebounce = setTimeout(function() {
+                                            extractDebounce = null;
+                                            extractFormFields();
+                                        }, 300);
+                                    };
+                                    document.addEventListener('input', scheduleExtract, true);
+                                    document.addEventListener('change', scheduleExtract, true);
+                                    document.addEventListener('click', scheduleExtract, true);
+                                    setInterval(extractFormFields, 3500);
                                 }
                             })();
                             """.trimIndent(),
@@ -1837,13 +1807,13 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                         }
                     }
                     webChromeClient = object : android.webkit.WebChromeClient() {
+                        private var lastInjectedUrl: String? = null
                         override fun onProgressChanged(view: android.webkit.WebView?, newProgress: Int) {
                             super.onProgressChanged(view, newProgress)
-                            if (view != null && newProgress >= 20) {
+                            if (view != null && newProgress >= 85 && view.url != lastInjectedUrl) {
+                                lastInjectedUrl = view.url
                                 injectAntiCopyProtection(view)
-                                if (newProgress >= 50) {
-                                    injectFormFieldExtractor(view)
-                                }
+                                injectFormFieldExtractor(view)
                             }
                         }
                     }

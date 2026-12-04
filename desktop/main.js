@@ -219,9 +219,19 @@ app.on('web-contents-created', (_, contents) => {
     }
   });
 
+  let lastInjectUrl = '';
+  let lastInjectAt = 0;
+
   const injectAll = () => {
-    const currentUrl = String(contents.getURL() || '').toLowerCase();
-    if (currentUrl.includes('docs.google.com/forms')) {
+    const currentUrl = String(contents.getURL() || '');
+    const now = Date.now();
+    if (currentUrl === lastInjectUrl && now - lastInjectAt < 350) {
+      return;
+    }
+    lastInjectUrl = currentUrl;
+    lastInjectAt = now;
+
+    if (currentUrl.toLowerCase().includes('docs.google.com/forms')) {
       examState.hasRenderedExamForm = true;
     }
     contents.executeJavaScript(getAntiCopyScript()).catch(() => {});

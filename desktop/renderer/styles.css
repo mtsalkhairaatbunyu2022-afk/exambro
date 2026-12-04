@@ -7,8 +7,8 @@
 
 :root {
   --bg-deep: #031922;
-  --bg-panel: rgba(6, 58, 72, 0.56);
-  --bg-card: rgba(7, 68, 86, 0.50);
+  --bg-panel: rgba(6, 58, 72, 0.78);
+  --bg-card: rgba(7, 68, 86, 0.74);
   --border-emerald: rgba(77, 208, 225, 0.36);
   --accent-emerald: #00897b;
   --accent-bright: #64ffda;
@@ -61,21 +61,21 @@ body {
 .school-banner {
   background: linear-gradient(
     135deg,
-    rgba(0, 137, 123, 0.40) 0%,
-    rgba(0, 151, 167, 0.30) 50%,
-    rgba(2, 119, 189, 0.38) 100%
+    rgba(0, 121, 107, 0.68) 0%,
+    rgba(0, 131, 143, 0.60) 50%,
+    rgba(2, 105, 164, 0.66) 100%
   );
-  backdrop-filter: blur(18px);
-  border: 1px solid rgba(128, 222, 234, 0.42);
+  border: 1px solid rgba(128, 222, 234, 0.44);
   border-radius: 18px;
   padding: 18px 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 18px;
+  contain: layout style paint;
   box-shadow:
-    0 14px 32px rgba(0, 12, 20, 0.42),
-    inset 0 1px 0 rgba(224, 247, 250, 0.26);
+    0 12px 26px rgba(0, 12, 20, 0.38),
+    inset 0 1px 0 rgba(224, 247, 250, 0.28);
 }
 
 .banner-logo-3d {
@@ -130,10 +130,10 @@ body {
 
 @keyframes banner-logo-3d-motion {
   0%, 100% {
-    transform: perspective(420px) translateY(-3px) scale(0.97) rotateX(-4deg);
+    transform: perspective(420px) translate3d(0, -3px, 0) scale(0.97) rotateX(-4deg);
   }
   50% {
-    transform: perspective(420px) translateY(3px) scale(1.03) rotateX(4deg);
+    transform: perspective(420px) translate3d(0, 3px, 0) scale(1.03) rotateX(4deg);
   }
 }
 
@@ -195,17 +195,17 @@ body {
 .marquee-ribbon {
   background: linear-gradient(
     90deg,
-    rgba(0, 105, 92, 0.72),
-    rgba(0, 151, 167, 0.76),
-    rgba(2, 119, 189, 0.72)
+    rgba(0, 105, 92, 0.82),
+    rgba(0, 131, 143, 0.86),
+    rgba(2, 105, 164, 0.82)
   );
-  backdrop-filter: blur(10px);
   border: 1px solid rgba(128, 222, 234, 0.44);
   border-radius: 12px;
   overflow: hidden;
   padding: 9px 0;
+  contain: layout style paint;
   box-shadow:
-    0 6px 18px rgba(0, 16, 26, 0.28),
+    0 6px 16px rgba(0, 16, 26, 0.26),
     inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
@@ -216,25 +216,26 @@ body {
   font-weight: 800;
   font-size: 14px;
   color: #f2fdff;
+  will-change: transform;
   animation: marquee-scroll 18s linear infinite;
 }
 
 @keyframes marquee-scroll {
-  from { transform: translateX(0%); }
-  to { transform: translateX(-50%); }
+  from { transform: translate3d(0%, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
 }
 
 /* URL Entry */
 .url-entry-card {
   background: var(--bg-panel);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(128, 222, 234, 0.32);
+  border: 1px solid rgba(128, 222, 234, 0.34);
   border-radius: 16px;
   padding: 20px;
+  contain: layout style paint;
   box-shadow:
-    0 12px 28px rgba(0, 12, 20, 0.34),
-    inset 0 1px 0 rgba(224, 247, 250, 0.18);
-  transition: border-color 0.15s ease, background 0.15s ease;
+    0 10px 24px rgba(0, 12, 20, 0.32),
+    inset 0 1px 0 rgba(224, 247, 250, 0.20);
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .url-entry-card.drag-over {
@@ -325,8 +326,7 @@ body {
 
 .feature-card {
   background: var(--bg-card);
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(128, 222, 234, 0.28);
+  border: 1px solid rgba(128, 222, 234, 0.30);
   border-radius: 16px;
   padding: 18px 16px;
   text-align: left;
@@ -336,10 +336,11 @@ body {
   flex-direction: column;
   gap: 8px;
   min-height: 146px;
+  contain: layout style paint;
   box-shadow:
-    0 10px 24px rgba(0, 12, 20, 0.26),
-    inset 0 1px 0 rgba(224, 247, 250, 0.16);
-  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    0 8px 20px rgba(0, 12, 20, 0.24),
+    inset 0 1px 0 rgba(224, 247, 250, 0.18);
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
 }
 
 .feature-card:hover {
@@ -412,8 +413,7 @@ body {
 .full-width { width: 100%; }
 
 .update-banner {
-  background: linear-gradient(135deg, rgba(0, 121, 107, 0.56) 0%, rgba(2, 119, 189, 0.52) 100%);
-  backdrop-filter: blur(14px);
+  background: linear-gradient(135deg, rgba(0, 121, 107, 0.78) 0%, rgba(2, 119, 189, 0.74) 100%);
   border: 1px solid var(--accent-bright);
   border-radius: 14px;
   padding: 14px 18px;
@@ -545,8 +545,8 @@ body {
 }
 
 @keyframes student-watermark-run {
-  from { transform: translateX(100vw); }
-  to { transform: translateX(-110%); }
+  from { transform: translate3d(100vw, 0, 0); }
+  to { transform: translate3d(-110%, 0, 0); }
 }
 
 .exam-corner-btn {
@@ -585,8 +585,7 @@ body {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(2, 18, 26, 0.72);
-  backdrop-filter: blur(6px);
+  background: rgba(2, 18, 26, 0.78);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -597,11 +596,10 @@ body {
 .modal-card {
   background: linear-gradient(
     145deg,
-    rgba(6, 56, 72, 0.88) 0%,
-    rgba(4, 34, 48, 0.92) 100%
+    rgba(6, 56, 72, 0.96) 0%,
+    rgba(4, 34, 48, 0.98) 100%
   );
-  backdrop-filter: blur(18px);
-  border: 1px solid rgba(128, 222, 234, 0.38);
+  border: 1px solid rgba(128, 222, 234, 0.42);
   border-radius: 16px;
   width: 100%;
   max-width: 500px;
