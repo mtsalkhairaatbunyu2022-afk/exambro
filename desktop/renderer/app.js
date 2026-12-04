@@ -934,9 +934,8 @@
     violationTitle.textContent = `⚠️ Peringatan Pelanggaran (Ke-${count})`;
     violationReason.textContent = `Tindakan: ${reason}`;
     openModal(modalViolation);
-    speakMaleWarning(
-      `Peringatan ujian ke ${count}. Anda terdeteksi ${reason}. Harap tetap berada di layar ujian.`
-    );
+    const speechText = count === 1 ? 'Peringatan Pertama' : `Peringatan Ke ${count}`;
+    speakMaleWarning(speechText);
   });
 
   api.onRequestExitDialog(() => {
