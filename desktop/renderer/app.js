@@ -1055,11 +1055,16 @@
     if (res.ok) {
       downloadedUpdatePath = res.filePath;
       updateProgressFill.style.width = '100%';
-      updateStatusMsg.textContent = `✅ Unduhan selesai! Klik "Buka Versi Baru Sekarang" untuk langsung menjalankan versi terbaru.`;
+      updateStatusMsg.textContent = `✅ Unduhan selesai! Membuka versi terbaru secara otomatis...`;
       updateStatusMsg.className = 'success-text';
       updateStatusMsg.classList.remove('hidden');
       btnUpdateDownload.classList.add('hidden');
-      btnUpdateLaunch.classList.remove('hidden');
+      btnUpdateLaunch.classList.add('hidden');
+
+      // Automatically launch the downloaded installer/exe and quit current instance
+      setTimeout(async () => {
+        await api.launchUpdateExe(downloadedUpdatePath);
+      }, 400);
     } else {
       updateStatusMsg.textContent = `❌ ${res.error || 'Gagal mengunduh.'} Silakan klik "Portal Web" untuk mengunduh lewat browser.`;
       updateStatusMsg.className = 'error-text';
