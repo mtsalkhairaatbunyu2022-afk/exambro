@@ -804,22 +804,44 @@
 
   // --- App Auto-Update Notification & Downloader ---
   function showUpdateModal(info) {
-    latestUpdateInfo = info;
-    downloadedUpdatePath = '';
-    const isForced = Boolean(info.forceUpdate);
-    updateModalTitle.textContent = isForced
-      ? '⚠️ Pembaruan Wajib Diperlukan'
-      : `🔔 Pembaruan Tersedia (v${info.remoteVersionName})`;
-    updateVersionSummary.textContent = `Versi terpasang: v${info.localVersionName} (Build ${info.localVersionCode}) → Versi terbaru: v${info.remoteVersionName} (Build ${info.remoteVersionCode})`;
-    updateReleaseNotes.textContent = info.releaseNotes || '';
-    updateStatusMsg.classList.add('hidden');
-    updateProgressWrap.classList.add('hidden');
-    btnUpdateDownload.classList.remove('hidden');
-    btnUpdateDownload.disabled = false;
-    btnUpdateDownload.textContent = '⬇️ Download & Pasang Otomatis';
-    btnCloseUpdateX.classList.toggle('hidden', isForced);
-    btnUpdateLater.classList.toggle('hidden', isForced);
-    openModal(modalUpdate);
+    try {
+      latestUpdateInfo = info;
+      downloadedUpdatePath = '';
+      const isForced = Boolean(info && info.forceUpdate);
+      const remoteName = (info && info.remoteVersionName) || 'Terbaru';
+      const remoteCode = (info && info.remoteVersionCode) || '';
+      const localName = (info && info.localVersionName) || '';
+      const localCode = (info && info.localVersionCode) || '';
+
+      if (updateModalTitle) {
+        updateModalTitle.textContent = isForced
+          ? '⚠️ Pembaruan Wajib Diperlukan'
+          : `🔔 Pembaruan Tersedia (v${remoteName})`;
+      }
+      if (updateVersionSummary) {
+        updateVersionSummary.textContent = `Versi terpasang: v${localName} (Build ${localCode}) → Versi terbaru: v${remoteName} (Build ${remoteCode})`;
+      }
+      if (updateReleaseNotes) {
+        updateReleaseNotes.textContent = (info && info.releaseNotes) || '';
+      }
+      if (updateStatusMsg) updateStatusMsg.classList.add('hidden');
+      if (updateProgressWrap) updateProgressWrap.classList.add('hidden');
+      if (btnUpdateDownload) {
+        btnUpdateDownload.classList.remove('hidden');
+        btnUpdateDownload.disabled = false;
+        btnUpdateDownload.textContent = '⬇️ Download & Pasang Otomatis';
+      }
+      if (btnCloseUpdateX) btnCloseUpdateX.classList.toggle('hidden', isForced);
+      if (btnUpdateLater) btnUpdateLater.classList.toggle('hidden', isForced);
+      if (modalUpdate) {
+        openModal(modalUpdate);
+      } else {
+        api.openExternalUrl('https://exambro-9cn.pages.dev');
+      }
+    } catch (err) {
+      console.error('showUpdateModal error:', err);
+      api.openExternalUrl('https://exambro-9cn.pages.dev');
+    }
   }
 
   let hasPromptedUpdate = false;
@@ -907,42 +929,63 @@
   });
 
   btnUpdateDownload.addEventListener('click', async () => {
-    if (!latestUpdateInfo) return;
+    if (!latestUpdateInfo) {
+      await runUpdateCheck(true);
+      if (!latestUpdateInfo) return;
+    }
+
     btnUpdateDownload.disabled = true;
-    btnUpdateDownload.textContent = '⏳ Mengunduh...';
+    btnUpdateDownload.textContent = '⏳ Menghubungkan...';
     updateStatusMsg.classList.add('hidden');
-    updateProgressFill.style.width = '0%';
+    updateProgressFill.style.width = '2%';
+    updateProgressText.textContent = 'Menghubungkan ke server unduhan...';
     updateProgressWrap.classList.remove('hidden');
 
-    const res = await api.downloadUpdateExe(
-      latestUpdateInfo.downloadUrl,
-      latestUpdateInfo.remoteVersionName
-    );
-    btnUpdateDownload.disabled = false;
-    btnUpdateDownload.textContent = '⬇️ Download & Pasang Otomatis';
+    try {
+      const res = await api.downloadUpdateExe(
+        latestUpdateInfo.downloadUrl,
+        latestUpdateInfo.remoteVersionName
+      );
 
-    if (res.ok) {
-      downloadedUpdatePath = res.filePath;
-      updateProgressFill.style.width = '100%';
-      updateStatusMsg.textContent = `✅ Unduhan selesai! Membuka versi terbaru secara otomatis...`;
-      updateStatusMsg.className = 'success-text';
-      updateStatusMsg.classList.remove('hidden');
-      btnUpdateDownload.classList.add('hidden');
+      if (res && res.ok) {
+        downloadedUpdatePath = res.filePath;
+        updateProgressFill.style.width = '100%';
+        updateProgressText.textContent = 'Unduhan selesai 100%! Membuka versi terbaru...';
+        updateStatusMsg.textContent = `✅ Unduhan selesai! Membuka versi terbaru secara otomatis...`;
+        updateStatusMsg.className = 'success-text';
+        updateStatusMsg.classList.remove('hidden');
+        btnUpdateDownload.textContent = '✅ Membuka Versi Baru...';
 
-      // Automatically launch the downloaded installer/exe and quit current instance
-      setTimeout(async () => {
-        const launchRes = await api.launchUpdateExe(downloadedUpdatePath);
-        if (launchRes && !launchRes.ok) {
-          updateStatusMsg.textContent = `❌ ${launchRes.error || 'Silakan buka file dari folder Downloads.'}`;
-          updateStatusMsg.className = 'error-text';
-          updateStatusMsg.classList.remove('hidden');
-          btnUpdateDownload.classList.remove('hidden');
-        }
-      }, 400);
-    } else {
-      updateStatusMsg.textContent = `❌ ${res.error || 'Gagal mengunduh.'} Silakan klik "Portal Web" untuk mengunduh lewat browser.`;
+        setTimeout(async () => {
+          const launchRes = await api.launchUpdateExe(downloadedUpdatePath);
+          if (launchRes && !launchRes.ok) {
+            updateStatusMsg.textContent = `⚠️ File baru telah diunduh di folder Downloads. Klik "Portal Web" atau buka file dari folder Downloads.`;
+            updateStatusMsg.className = 'error-text';
+            updateStatusMsg.classList.remove('hidden');
+            btnUpdateDownload.disabled = false;
+            btnUpdateDownload.textContent = '⬇️ Coba Buka Lagi';
+          }
+        }, 500);
+      } else {
+        const errorMsg = (res && res.error) || 'Gagal mengunduh.';
+        updateStatusMsg.textContent = `⚠️ ${errorMsg} Mengalihkan ke browser...`;
+        updateStatusMsg.className = 'error-text';
+        updateStatusMsg.classList.remove('hidden');
+        btnUpdateDownload.disabled = false;
+        btnUpdateDownload.textContent = '⬇️ Coba Download Lagi';
+
+        setTimeout(() => {
+          const downloadUrl = (latestUpdateInfo && latestUpdateInfo.downloadUrl) || 'https://exambro-9cn.pages.dev';
+          api.openExternalUrl(downloadUrl);
+        }, 1200);
+      }
+    } catch (err) {
+      updateStatusMsg.textContent = `⚠️ Gagal mengunduh: ${err?.message || 'Koneksi terputus.'} Membuka browser...`;
       updateStatusMsg.className = 'error-text';
       updateStatusMsg.classList.remove('hidden');
+      btnUpdateDownload.disabled = false;
+      btnUpdateDownload.textContent = '⬇️ Coba Download Lagi';
+      api.openExternalUrl('https://exambro-9cn.pages.dev');
     }
   });
 

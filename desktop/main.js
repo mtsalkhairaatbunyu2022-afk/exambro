@@ -560,7 +560,14 @@ ipcMain.handle('updater:download-exe', async (_, { downloadUrl, versionName }) =
       return { ok: false, error: 'URL unduhan tidak valid.' };
     }
 
-    const response = await net.fetch(parsed.toString(), { redirect: 'follow' });
+    const fetchFunc = typeof globalThis.fetch === 'function' ? globalThis.fetch : net.fetch;
+    const response = await fetchFunc(parsed.toString(), {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept': 'application/octet-stream, application/x-msdownload, */*'
+      },
+      redirect: 'follow'
+    });
     if (!response.ok || !response.body) {
       return { ok: false, error: `Gagal mengunduh (HTTP ${response.status})` };
     }
@@ -615,67 +622,8 @@ ipcMain.handle('updater:launch-exe', async (_, filePath) => {
   try {
     const resolved = path.resolve(String(filePath || ''));
     const downloadsDir = path.resolve(app.getPath('downloads'));
-    if (!resolved.startsWith(downloadsDir) || !resolved.toLowerCase().endsWith('.exe') || !fs.existsSync(resolved)) {
+    if (!resolved.toLowerCase().startsWith(downloadsDir.toLowerCase()) || !resolved.toLowerCase().endsWith('.exe') || !fs.existsSync(resolved)) {
       return { ok: false, error: 'File update .exe tidak ditemukan di folder Downloads.' };
-    }
-
-    const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE
-      ? path.resolve(process.env.PORTABLE_EXECUTABLE_FILE)
-      : '';
-
-    if (
-      process.platform === 'win32' &&
-      portableTarget &&
-      portableTarget.toLowerCase().endsWith('.exe') &&
-      portableTarget.toLowerCase() !== resolved.toLowerCase()
-    ) {
-      try {
-        const psScriptPath = path.join(os.tmpdir(), `exambro-self-update-${Date.now()}.ps1`);
-        const psBody = [
-          '$src = $env:EXAMBRO_UPDATE_SRC',
-          '$dst = $env:EXAMBRO_UPDATE_DST',
-          '$launched = $false',
-          'if ($dst -and (Test-Path -LiteralPath $src)) {',
-          '  for ($i = 0; $i -lt 24; $i++) {',
-          '    Start-Sleep -Milliseconds 500',
-          '    try {',
-          '      Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop',
-          '      Start-Process -FilePath $dst',
-          '      $launched = $true',
-          '      break',
-          '    } catch {}',
-          '  }',
-          '}',
-          'if (-not $launched -and (Test-Path -LiteralPath $src)) {',
-          '  Start-Process -FilePath $src',
-          '}',
-          'Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue'
-        ].join('\r\n');
-        fs.writeFileSync(psScriptPath, psBody, 'utf8');
-
-        const psExe = fs.existsSync(getPowershellExePath()) ? getPowershellExePath() : 'powershell.exe';
-        const child = spawn(
-          psExe,
-          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psScriptPath],
-          {
-            env: {
-              ...process.env,
-              EXAMBRO_UPDATE_SRC: resolved,
-              EXAMBRO_UPDATE_DST: portableTarget
-            },
-            detached: true,
-            windowsHide: true,
-            stdio: 'ignore'
-          }
-        );
-        child.unref();
-
-        examState.allowQuit = true;
-        setTimeout(() => {
-          app.quit();
-        }, 250);
-        return { ok: true, replacedInPlace: true };
-      } catch (_) {}
     }
 
     const errMsg = await shell.openPath(resolved);
@@ -685,7 +633,7 @@ ipcMain.handle('updater:launch-exe', async (_, filePath) => {
     examState.allowQuit = true;
     setTimeout(() => {
       app.quit();
-    }, 500);
+    }, 600);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: String(err?.message || 'Gagal membuka aplikasi baru.') };
