@@ -1,0 +1,8 @@
+{
+  "versionCode": 177,
+  "versionName": "1.0.77",
+  "apkUrl": "https://github.com/mtsalkhairaatbunyu2022-afk/exambro/releases/download/latest/exambro-release.apk",
+  "releaseNotes": "feat: add exam text customization settings\n\nIntroduced UI controls for font size, sharpness, and card contrast to improve exam accessibility. Added persistent storage and CSS injection to apply these styles to Google Forms.",
+  "forceUpdate": false,
+  "updatedAt": "2026-12-05T04:12:21Z"
+}

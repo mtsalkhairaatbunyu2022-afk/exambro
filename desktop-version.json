@@ -1,0 +1,8 @@
+{
+  "versionCode": 178,
+  "versionName": "1.0.78",
+  "windowsExeUrl": "https://github.com/mtsalkhairaatbunyu2022-afk/exambro/releases/download/latest/Exambro-MTs-Bunyu-Windows.exe",
+  "releaseNotes": "feat: enable input text editing outside exam session\n\nAdd custom context menu for cut/copy/paste in editable fields and update CSS to allow text selection for input and textarea elements when no exam is active.",
+  "forceUpdate": false,
+  "updatedAt": "2026-12-05T05:13:15Z"
+}
