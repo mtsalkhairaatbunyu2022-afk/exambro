@@ -510,7 +510,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 28px 36px;
+  padding: 10px;
   z-index: 25;
 }
 
@@ -518,8 +518,8 @@ body {
   object-fit: contain;
   pointer-events: none;
   opacity: 0.13;
-  max-width: 78vw;
-  max-height: 76vh;
+  max-width: 94vw;
+  max-height: 92vh;
 }
 
 .name-watermark-layer {
@@ -556,13 +556,18 @@ body {
   height: 48px;
   border-radius: 50%;
   border: 1px solid rgba(0, 0, 0, 0.16);
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
   cursor: pointer;
   display: grid;
   place-items: center;
   font-size: 20px;
   z-index: 40;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.exam-corner-btn:active {
+  transform: scale(0.94);
 }
 
 .exam-corner-left {
@@ -573,6 +578,67 @@ body {
 .exam-corner-refresh {
   left: 72px;
   color: #1565c0;
+}
+
+.refresh-icon {
+  display: inline-block;
+  line-height: 1;
+}
+
+.exam-corner-refresh.is-loading .refresh-icon {
+  animation: refresh-spin 0.85s linear infinite;
+}
+
+@keyframes refresh-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.exam-load-bar-wrap {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: rgba(2, 26, 36, 0.22);
+  pointer-events: none;
+  z-index: 45;
+}
+
+.exam-load-bar-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #00897b, #0288d1, #64ffda);
+  transition: width 0.18s ease-out;
+}
+
+.exam-refresh-indicator {
+  position: fixed;
+  top: 20px;
+  left: 130px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(4, 34, 48, 0.92);
+  border: 1px solid rgba(100, 255, 218, 0.55);
+  color: #eefcff;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(0, 12, 20, 0.35);
+  pointer-events: none;
+  z-index: 42;
+  white-space: nowrap;
+}
+
+.exam-refresh-indicator.is-done {
+  background: rgba(0, 105, 92, 0.94);
+  border-color: #64ffda;
+  color: #e0f7fa;
+}
+
+.exam-refresh-indicator.is-error {
+  background: rgba(183, 28, 28, 0.94);
+  border-color: #ff8a80;
+  color: #ffebee;
 }
 
 .exam-corner-right {

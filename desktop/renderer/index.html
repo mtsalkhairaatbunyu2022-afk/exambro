@@ -157,8 +157,16 @@
       title="Refresh Halaman Ujian"
       aria-label="Refresh Halaman Ujian"
     >
-      🔄
+      <span id="exam-refresh-icon" class="refresh-icon">🔄</span>
     </button>
+
+    <div id="exam-load-bar-wrap" class="exam-load-bar-wrap hidden" aria-hidden="true">
+      <div id="exam-load-bar-fill" class="exam-load-bar-fill"></div>
+    </div>
+
+    <div id="exam-refresh-indicator" class="exam-refresh-indicator hidden" role="status" aria-live="polite">
+      <span id="exam-refresh-percent">Memuat... 0%</span>
+    </div>
 
     <button
       id="btn-exam-exit"

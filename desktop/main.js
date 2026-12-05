@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {
+  ANTI_COPY_CSS,
   normalizeExamUrl,
   verifyExamExitInput,
   updateExitPassword,
@@ -219,28 +220,31 @@ app.on('web-contents-created', (_, contents) => {
     }
   });
 
-  let lastInjectUrl = '';
+  let lastInjectKey = '';
   let lastInjectAt = 0;
 
-  const injectAll = () => {
+  const injectAll = (eventName) => {
     const currentUrl = String(contents.getURL() || '');
     const now = Date.now();
-    if (currentUrl === lastInjectUrl && now - lastInjectAt < 350) {
+    const dedupKey = `${eventName}:${currentUrl}`;
+    if (dedupKey === lastInjectKey && now - lastInjectAt < 250) {
       return;
     }
-    lastInjectUrl = currentUrl;
+    lastInjectKey = dedupKey;
     lastInjectAt = now;
 
     if (currentUrl.toLowerCase().includes('docs.google.com/forms')) {
       examState.hasRenderedExamForm = true;
     }
+    contents.insertCSS(ANTI_COPY_CSS).catch(() => {});
     contents.executeJavaScript(getAntiCopyScript()).catch(() => {});
     contents.executeJavaScript(getFormExtractorScript()).catch(() => {});
   };
 
-  contents.on('dom-ready', injectAll);
-  contents.on('did-finish-load', injectAll);
-  contents.on('did-navigate-in-page', injectAll);
+  contents.on('dom-ready', () => injectAll('dom-ready'));
+  contents.on('did-finish-load', () => injectAll('did-finish-load'));
+  contents.on('did-frame-finish-load', () => injectAll('did-frame-finish-load'));
+  contents.on('did-navigate-in-page', () => injectAll('did-navigate-in-page'));
 
   contents.on('console-message', (_ev, _level, message) => {
     if (typeof message !== 'string' || !message.startsWith('__EXAMBRO_META__:')) return;

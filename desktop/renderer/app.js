@@ -19,6 +19,10 @@
   const logoCanvas = document.getElementById('logo-watermark-canvas');
   const nameWatermarkLayer = document.getElementById('name-watermark-layer');
   const nameWatermarkText = document.getElementById('name-watermark-text');
+  const examLoadBarWrap = document.getElementById('exam-load-bar-wrap');
+  const examLoadBarFill = document.getElementById('exam-load-bar-fill');
+  const examRefreshIndicator = document.getElementById('exam-refresh-indicator');
+  const examRefreshPercent = document.getElementById('exam-refresh-percent');
 
   const modalQr = document.getElementById('modal-qr');
   const qrVideo = document.getElementById('qr-video');
@@ -674,21 +678,133 @@
     openModal(modalGuide);
   });
 
+  // --- Exam Refresh & Live Percentage Progress ---
+  const btnExamRefresh = document.getElementById('btn-exam-refresh');
+  let examLoadPercent = 0;
+  let examLoadTimer = null;
+  let examHideTimer = null;
+  let isManualRefresh = false;
+
+  function setExamProgressUi(percent, label, stateClass = '') {
+    if (examLoadBarWrap && examLoadBarFill) {
+      examLoadBarWrap.classList.remove('hidden');
+      examLoadBarFill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+    }
+    if (examRefreshIndicator && examRefreshPercent) {
+      examRefreshIndicator.classList.remove('hidden', 'is-done', 'is-error');
+      if (stateClass) examRefreshIndicator.classList.add(stateClass);
+      examRefreshPercent.textContent = label;
+    }
+  }
+
+  function startExamLoadingProgress(manual) {
+    if (examHideTimer) {
+      clearTimeout(examHideTimer);
+      examHideTimer = null;
+    }
+    if (examLoadTimer) {
+      clearInterval(examLoadTimer);
+      examLoadTimer = null;
+    }
+    if (typeof manual === 'boolean') {
+      isManualRefresh = manual;
+    }
+    examLoadPercent = Math.max(examLoadPercent, 10);
+    if (manual) {
+      examLoadPercent = 10;
+    }
+    if (btnExamRefresh) {
+      btnExamRefresh.classList.add('is-loading');
+    }
+    const prefix = isManualRefresh ? '🔄 Merefresh halaman...' : '⏳ Memuat halaman...';
+    setExamProgressUi(examLoadPercent, `${prefix} ${examLoadPercent}%`);
+
+    examLoadTimer = setInterval(() => {
+      if (examLoadPercent < 60) {
+        examLoadPercent += 7;
+      } else if (examLoadPercent < 84) {
+        examLoadPercent += 3;
+      } else if (examLoadPercent < 94) {
+        examLoadPercent += 1;
+      }
+      const stepPrefix = isManualRefresh ? '🔄 Merefresh halaman...' : '⏳ Memuat halaman...';
+      setExamProgressUi(examLoadPercent, `${stepPrefix} ${examLoadPercent}%`);
+    }, 180);
+  }
+
+  function finishExamLoadingProgress(isError = false) {
+    if (examLoadTimer) {
+      clearInterval(examLoadTimer);
+      examLoadTimer = null;
+    }
+    if (btnExamRefresh) {
+      btnExamRefresh.classList.remove('is-loading');
+    }
+    if (isError) {
+      setExamProgressUi(100, '⚠️ Gagal memuat — klik 🔄 untuk ulangi', 'is-error');
+      isManualRefresh = false;
+      examHideTimer = setTimeout(() => {
+        if (examLoadBarWrap) examLoadBarWrap.classList.add('hidden');
+        if (examRefreshIndicator) examRefreshIndicator.classList.add('hidden');
+      }, 3000);
+      return;
+    }
+
+    examLoadPercent = 100;
+    const doneMsg = isManualRefresh ? '✅ Refresh selesai 100%' : '✅ Halaman siap 100%';
+    setExamProgressUi(100, doneMsg, 'is-done');
+    isManualRefresh = false;
+    examHideTimer = setTimeout(() => {
+      if (examLoadBarWrap) examLoadBarWrap.classList.add('hidden');
+      if (examRefreshIndicator) examRefreshIndicator.classList.add('hidden');
+      examLoadPercent = 0;
+    }, 900);
+  }
+
+  function triggerExamReload() {
+    if (!examWebview) return;
+    startExamLoadingProgress(true);
+    try {
+      examWebview.reload();
+    } catch (_) {
+      finishExamLoadingProgress(true);
+    }
+  }
+
+  if (examWebview) {
+    examWebview.addEventListener('did-start-loading', () => {
+      if (examView.classList.contains('hidden')) return;
+      startExamLoadingProgress();
+    });
+    examWebview.addEventListener('dom-ready', () => {
+      if (examView.classList.contains('hidden')) return;
+      if (examLoadPercent < 82) examLoadPercent = 82;
+      const prefix = isManualRefresh ? '🔄 Merefresh halaman...' : '⏳ Memuat halaman...';
+      setExamProgressUi(examLoadPercent, `${prefix} ${examLoadPercent}%`);
+    });
+    examWebview.addEventListener('did-stop-loading', () => {
+      if (examView.classList.contains('hidden')) return;
+      finishExamLoadingProgress(false);
+    });
+    examWebview.addEventListener('did-fail-load', (ev) => {
+      if (examView.classList.contains('hidden')) return;
+      if (ev && ev.errorCode === -3) return;
+      finishExamLoadingProgress(true);
+    });
+  }
+
   // --- Exam Settings Modal ---
   document.getElementById('btn-exam-settings').addEventListener('click', () => {
     openModal(modalExamSettings);
   });
 
   document.getElementById('btn-reload-exam').addEventListener('click', () => {
-    examWebview.reload();
     closeModal(modalExamSettings);
+    triggerExamReload();
   });
 
-  const btnExamRefresh = document.getElementById('btn-exam-refresh');
   if (btnExamRefresh) {
-    btnExamRefresh.addEventListener('click', () => {
-      examWebview.reload();
-    });
+    btnExamRefresh.addEventListener('click', triggerExamReload);
   }
 
   settingStudentName.addEventListener('input', () => {
@@ -751,6 +867,20 @@
   }
 
   function returnToDashboard() {
+    if (examLoadTimer) {
+      clearInterval(examLoadTimer);
+      examLoadTimer = null;
+    }
+    if (examHideTimer) {
+      clearTimeout(examHideTimer);
+      examHideTimer = null;
+    }
+    examLoadPercent = 0;
+    isManualRefresh = false;
+    if (btnExamRefresh) btnExamRefresh.classList.remove('is-loading');
+    if (examLoadBarWrap) examLoadBarWrap.classList.add('hidden');
+    if (examRefreshIndicator) examRefreshIndicator.classList.add('hidden');
+
     closeModal(modalExitExam);
     closeModal(modalExamSettings);
     closeModal(modalViolation);

@@ -149,9 +149,46 @@ function isBlockedExamShortcut(input) {
   return false;
 }
 
+const ANTI_COPY_CSS = [
+  'html, body, *, *::before, *::after {',
+  '  -webkit-user-select: none !important;',
+  '  user-select: none !important;',
+  '  -webkit-touch-callout: none !important;',
+  '  -webkit-user-drag: none !important;',
+  '}',
+  'input, textarea, [contenteditable="true"], [contenteditable=""] {',
+  '  -webkit-user-select: text !important;',
+  '  user-select: text !important;',
+  '}',
+  '::selection {',
+  '  background: transparent !important;',
+  '  color: inherit !important;',
+  '}',
+  'input::selection, textarea::selection, [contenteditable="true"]::selection, [contenteditable=""]::selection {',
+  '  background: #b3d4fc !important;',
+  '  color: inherit !important;',
+  '}',
+  'a[href*="accounts.google.com"], a[href*="support.google.com"], a[href*="policies.google.com"],',
+  '[data-exambro-locked-link="true"], [data-exambro-locked-link="true"] * {',
+  '  pointer-events: none !important;',
+  '  cursor: default !important;',
+  '}'
+].join(' ');
+
 function getAntiCopyScript() {
   return `
     (function() {
+      function isEditableTarget(node) {
+        var el = node && node.nodeType === 3 ? node.parentElement : node;
+        if (!el || el.nodeType !== 1) return false;
+        var tag = el.tagName ? el.tagName.toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable) return true;
+        if (el.closest) {
+          return Boolean(el.closest('input, textarea, [contenteditable="true"], [contenteditable=""]'));
+        }
+        return false;
+      }
+
       function isProtectedText(text) {
         if (!text) return false;
         var t = text.replace(/\\s+/g, ' ').trim();
@@ -272,7 +309,7 @@ function getAntiCopyScript() {
           if (!doc.getElementById('exambro-anticopy-style')) {
             var style = doc.createElement('style');
             style.id = 'exambro-anticopy-style';
-            style.innerHTML = 'html, body, *, *::before, *::after { -webkit-user-select: none !important; user-select: none !important; } input, textarea, [contenteditable="true"] { -webkit-user-select: text !important; user-select: text !important; } a[href*="accounts.google.com"], a[href*="support.google.com"], a[href*="policies.google.com"], [data-exambro-locked-link="true"], [data-exambro-locked-link="true"] * { pointer-events: none !important; cursor: default !important; }';
+            style.textContent = ${JSON.stringify(ANTI_COPY_CSS)};
             var target = doc.head || doc.documentElement;
             if (target) target.appendChild(style);
           }
@@ -300,6 +337,18 @@ function getAntiCopyScript() {
               e.stopPropagation();
               return false;
             };
+            var clearDisallowedSelection = function() {
+              try {
+                if (isEditableTarget(doc.activeElement)) return;
+                var w = doc.defaultView || window;
+                var sel = w && w.getSelection ? w.getSelection() : (doc.getSelection ? doc.getSelection() : null);
+                if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+                  if (!isEditableTarget(sel.anchorNode) && !isEditableTarget(sel.focusNode)) {
+                    sel.removeAllRanges();
+                  }
+                }
+              } catch (_) {}
+            };
             var blockLockedLinkEvent = function(e) {
               if (findLockedAncestor(e.target)) {
                 e.preventDefault();
@@ -317,16 +366,54 @@ function getAntiCopyScript() {
             doc.addEventListener('paste', blockEvent, true);
             doc.addEventListener('contextmenu', blockEvent, true);
             doc.addEventListener('dragstart', blockEvent, true);
-            doc.addEventListener('selectstart', function(e) {
-              var el = e.target;
-              var tag = el && el.tagName ? el.tagName.toUpperCase() : '';
-              var editable = el && el.isContentEditable;
-              if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !editable) {
+            doc.addEventListener('mousedown', function(e) {
+              if (e.detail > 1 && !isEditableTarget(e.target)) {
                 e.preventDefault();
-                e.stopPropagation();
+                clearDisallowedSelection();
                 return false;
               }
             }, true);
+            doc.addEventListener('dblclick', function(e) {
+              if (!isEditableTarget(e.target)) {
+                e.preventDefault();
+                clearDisallowedSelection();
+                return false;
+              }
+            }, true);
+            doc.addEventListener('selectstart', function(e) {
+              if (!isEditableTarget(e.target)) {
+                e.preventDefault();
+                e.stopPropagation();
+                clearDisallowedSelection();
+                return false;
+              }
+            }, true);
+            doc.addEventListener('selectionchange', clearDisallowedSelection, true);
+            doc.addEventListener('keydown', function(e) {
+              if (isEditableTarget(e.target)) return;
+              var key = e.key || '';
+              if (
+                (e.shiftKey && /^(Arrow|Home|End|PageUp|PageDown)/i.test(key)) ||
+                ((e.ctrlKey || e.metaKey) && /^(a|c|x)$/i.test(key))
+              ) {
+                e.preventDefault();
+                e.stopPropagation();
+                clearDisallowedSelection();
+                return false;
+              }
+            }, true);
+            clearDisallowedSelection();
+          }
+
+          if (doc.querySelectorAll) {
+            var frames = doc.querySelectorAll('iframe');
+            for (var f = 0; f < frames.length; f++) {
+              try {
+                if (frames[f].contentDocument) {
+                  applyAntiCopyToDoc(frames[f].contentDocument);
+                }
+              } catch (_) {}
+            }
           }
         } catch (_) {}
       }
@@ -577,6 +664,7 @@ function getFormExtractorScript() {
 module.exports = {
   DEFAULT_EXIT_PASSWORD,
   MIN_PASSWORD_LENGTH,
+  ANTI_COPY_CSS,
   sha256,
   normalizeExamUrl,
   verifyProctorPassword,

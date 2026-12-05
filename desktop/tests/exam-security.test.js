@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   DEFAULT_EXIT_PASSWORD,
+  ANTI_COPY_CSS,
   sha256,
   normalizeExamUrl,
   verifyProctorPassword,
@@ -103,11 +104,15 @@ test('isBlockedExamShortcut blocks copy/paste/devtools/escape/printscreen shortc
   assert.equal(isBlockedExamShortcut({ key: 'a', control: false }), false);
 });
 
-test('anti-copy and form extractor scripts include expected notice lock and token extractor markers', () => {
+test('anti-copy and form extractor scripts include expected notice lock, selection blocking, and token extractor markers', () => {
   const antiCopy = getAntiCopyScript();
   const extractor = getFormExtractorScript();
+  assert.match(ANTI_COPY_CSS, /user-select:\s*none !important/);
+  assert.match(ANTI_COPY_CSS, /::selection/);
   assert.match(antiCopy, /login ke google/);
   assert.match(antiCopy, /pelajari lebih lanjut/);
+  assert.match(antiCopy, /selectionchange/);
+  assert.match(antiCopy, /removeAllRanges/);
   assert.match(extractor, /__EXAMBRO_META__/);
   assert.match(extractor, /matchesPasswordKeyword/);
 });
