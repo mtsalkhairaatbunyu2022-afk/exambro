@@ -109,6 +109,8 @@ test('anti-copy and form extractor scripts include expected notice lock, selecti
   const extractor = getFormExtractorScript();
   assert.match(ANTI_COPY_CSS, /user-select:\s*none !important/);
   assert.match(ANTI_COPY_CSS, /::selection/);
+  assert.match(ANTI_COPY_CSS, /div\.geS5n/);
+  assert.match(ANTI_COPY_CSS, /#0f172a !important/);
   assert.match(antiCopy, /login ke google/);
   assert.match(antiCopy, /pelajari lebih lanjut/);
   assert.match(antiCopy, /selectionchange/);

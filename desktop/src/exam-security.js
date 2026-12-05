@@ -172,6 +172,20 @@ const ANTI_COPY_CSS = [
   '[data-exambro-locked-link="true"], [data-exambro-locked-link="true"] * {',
   '  pointer-events: none !important;',
   '  cursor: default !important;',
+  '}',
+  'div.geS5n, div.m7w29c {',
+  '  background-color: #ffffff !important;',
+  '  opacity: 1 !important;',
+  '  border: 1px solid #cbd5e1 !important;',
+  '  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08) !important;',
+  '}',
+  '.M7eMe, .HoXoMd, .gubaDc, .cBGGJ, .aDTYNe, .ulDsOb, .OIC90c,',
+  'div[role="listitem"] [role="heading"], div[role="listitem"] p,',
+  'div.geS5n input:not([type="hidden"]), div.geS5n textarea {',
+  '  color: #0f172a !important;',
+  '  opacity: 1 !important;',
+  '  text-shadow: none !important;',
+  '  -webkit-font-smoothing: antialiased !important;',
   '}'
 ].join(' ');
 

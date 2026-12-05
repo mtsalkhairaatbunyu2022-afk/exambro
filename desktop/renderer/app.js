@@ -83,8 +83,8 @@
 
   const watermarkPrefs = {
     studentName: '',
-    logoOpacity: 0.20,
-    nameOpacity: 0.24,
+    logoOpacity: 0.11,
+    nameOpacity: 0.16,
     nameSizePx: 30,
     speedSec: 12
   };
@@ -300,7 +300,7 @@
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.clearRect(0, 0, 1024, 1024);
-      ctx.filter = 'contrast(1.24) saturate(1.48) brightness(0.96)';
+      ctx.filter = 'contrast(1.26) saturate(1.50) brightness(0.95)';
       ctx.drawImage(img, 0, 0, 1024, 1024);
       ctx.filter = 'none';
       applyWatermarkStyles();

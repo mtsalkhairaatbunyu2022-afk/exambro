@@ -1025,7 +1025,7 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
                     if (!doc.getElementById('exambro-anticopy-style')) {
                         var style = doc.createElement('style');
                         style.id = 'exambro-anticopy-style';
-                        style.innerHTML = 'html, body, *, *::before, *::after { -webkit-touch-callout: none !important; -webkit-user-select: none !important; user-select: none !important; } input, textarea, [contenteditable="true"] { -webkit-user-select: text !important; user-select: text !important; } a[href*="accounts.google.com"], a[href*="support.google.com"], a[href*="policies.google.com"], [data-exambro-locked-link="true"], [data-exambro-locked-link="true"] * { pointer-events: none !important; cursor: default !important; -webkit-tap-highlight-color: transparent !important; }';
+                        style.innerHTML = 'html, body, *, *::before, *::after { -webkit-touch-callout: none !important; -webkit-user-select: none !important; user-select: none !important; } input, textarea, [contenteditable="true"] { -webkit-user-select: text !important; user-select: text !important; } a[href*="accounts.google.com"], a[href*="support.google.com"], a[href*="policies.google.com"], [data-exambro-locked-link="true"], [data-exambro-locked-link="true"] * { pointer-events: none !important; cursor: default !important; -webkit-tap-highlight-color: transparent !important; } div.geS5n, div.m7w29c { background-color: #ffffff !important; opacity: 1 !important; border: 1px solid #cbd5e1 !important; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08) !important; } .M7eMe, .HoXoMd, .gubaDc, .cBGGJ, .aDTYNe, .ulDsOb, .OIC90c, div[role="listitem"] [role="heading"], div[role="listitem"] p, div.geS5n input:not([type="hidden"]), div.geS5n textarea { color: #0f172a !important; opacity: 1 !important; text-shadow: none !important; -webkit-font-smoothing: antialiased !important; }';
                         var target = doc.head || doc.documentElement;
                         if (target) target.appendChild(style);
                     }
@@ -1118,7 +1118,7 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
 
 @Composable
 fun LogoWatermarkOverlay(
-    logoOpacity: Float = 0.20f
+    logoOpacity: Float = 0.11f
 ) {
     val context = LocalContext.current
     val logoBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = context) {
@@ -1129,8 +1129,8 @@ fun LogoWatermarkOverlay(
     val readyBitmap = logoBitmap ?: return
 
     val sharpColorFilter = remember {
-        val sat = ColorMatrix().apply { setToSaturation(1.42f) }
-        val c = 1.18f
+        val sat = ColorMatrix().apply { setToSaturation(1.48f) }
+        val c = 1.24f
         val t = (-0.5f * c + 0.5f) * 255f
         val contrast = ColorMatrix(
             floatArrayOf(
@@ -1192,7 +1192,7 @@ fun LogoWatermarkOverlay(
 @Composable
 fun WatermarkOverlay(
     studentName: String,
-    opacity: Float = 0.20f,
+    opacity: Float = 0.16f,
     textSizeSp: Int = 22,
     speedSeconds: Int = 12
 ) {
@@ -1255,8 +1255,8 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     var currentWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
 
     // Watermark customization state
-    var logoWatermarkOpacity by remember { mutableFloatStateOf(0.20f) }
-    var watermarkOpacity by remember { mutableFloatStateOf(0.24f) }
+    var logoWatermarkOpacity by remember { mutableFloatStateOf(0.11f) }
+    var watermarkOpacity by remember { mutableFloatStateOf(0.16f) }
     var watermarkTextSizeSp by remember { mutableIntStateOf(22) }
     var watermarkSpeedSeconds by remember { mutableIntStateOf(12) }
 
@@ -1542,9 +1542,9 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     Text("Transparansi Watermark Nama:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = watermarkOpacity == 0.12f, onClick = { watermarkOpacity = 0.12f }, label = { Text("Tipis (12%)") })
-                        FilterChip(selected = watermarkOpacity == 0.20f, onClick = { watermarkOpacity = 0.20f }, label = { Text("Sedang (20%)") })
-                        FilterChip(selected = watermarkOpacity == 0.35f, onClick = { watermarkOpacity = 0.35f }, label = { Text("Jelas (35%)") })
+                        FilterChip(selected = watermarkOpacity == 0.10f, onClick = { watermarkOpacity = 0.10f }, label = { Text("Tipis (10%)") })
+                        FilterChip(selected = watermarkOpacity == 0.16f, onClick = { watermarkOpacity = 0.16f }, label = { Text("Nyaman (16%)") })
+                        FilterChip(selected = watermarkOpacity == 0.24f, onClick = { watermarkOpacity = 0.24f }, label = { Text("Jelas (24%)") })
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -1570,9 +1570,9 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     Text("Transparansi Watermark Logo Al Khairaat:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = logoWatermarkOpacity == 0.12f, onClick = { logoWatermarkOpacity = 0.12f }, label = { Text("Tipis (12%)") })
-                        FilterChip(selected = logoWatermarkOpacity == 0.20f, onClick = { logoWatermarkOpacity = 0.20f }, label = { Text("Sedang (20%)") })
-                        FilterChip(selected = logoWatermarkOpacity == 0.28f, onClick = { logoWatermarkOpacity = 0.28f }, label = { Text("Tajam (28%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.07f, onClick = { logoWatermarkOpacity = 0.07f }, label = { Text("Tipis (7%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.11f, onClick = { logoWatermarkOpacity = 0.11f }, label = { Text("Nyaman (11%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.16f, onClick = { logoWatermarkOpacity = 0.16f }, label = { Text("Jelas (16%)") })
                     }
                 }
             },
