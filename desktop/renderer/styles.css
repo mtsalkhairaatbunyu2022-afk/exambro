@@ -723,6 +723,32 @@ body {
   gap: 12px;
 }
 
+.modal-scrollable {
+  max-height: calc(85vh - 120px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 255, 218, 0.3) rgba(2, 26, 36, 0.4);
+}
+
+.modal-scrollable::-webkit-scrollbar {
+  width: 6px;
+}
+
+.modal-scrollable::-webkit-scrollbar-thumb {
+  background: rgba(100, 255, 218, 0.3);
+  border-radius: 999px;
+}
+
+.settings-section-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--accent-bright);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
 .modal-footer {
   padding: 14px 20px;
   background: rgba(0, 0, 0, 0.16);

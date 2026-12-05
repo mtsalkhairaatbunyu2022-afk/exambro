@@ -285,11 +285,49 @@
         <h3>Pengaturan Layar Ujian</h3>
         <button type="button" class="btn-close-modal" data-close="modal-exam-settings">✕</button>
       </div>
-      <div class="modal-body">
+      <div class="modal-body modal-scrollable">
         <button id="btn-reload-exam" type="button" class="btn btn-secondary full-width">
           🔄 Muat Ulang Halaman Soal
         </button>
         <hr class="divider" />
+
+        <div class="settings-section-title">
+          <span>📝 Teks Soal Google Form</span>
+        </div>
+
+        <div class="chip-section">
+          <label>Ukuran Huruf Soal:</label>
+          <div class="chip-row" data-group="examFontSize">
+            <button type="button" class="chip" data-val="100">Normal (100%)</button>
+            <button type="button" class="chip active" data-val="115">Sedang (115%)</button>
+            <button type="button" class="chip" data-val="130">Besar (130%)</button>
+            <button type="button" class="chip" data-val="145">Ekstra (145%)</button>
+          </div>
+        </div>
+
+        <div class="chip-section">
+          <label>Ketajaman & Ketebalan Huruf:</label>
+          <div class="chip-row" data-group="examSharpness">
+            <button type="button" class="chip" data-val="normal">Standar</button>
+            <button type="button" class="chip active" data-val="sharp">Tajam & Tebal</button>
+            <button type="button" class="chip" data-val="extra-sharp">Ekstra Tajam</button>
+          </div>
+        </div>
+
+        <div class="chip-section">
+          <label>Kontras Kotak Soal:</label>
+          <div class="chip-row" data-group="examCardContrast">
+            <button type="button" class="chip" data-val="standard">Putih Bersih</button>
+            <button type="button" class="chip active" data-val="high">Kontras Tinggi (Tegas)</button>
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="settings-section-title">
+          <span>🛡️ Tampilan Watermark</span>
+        </div>
+
         <div class="field-group">
           <label for="setting-student-name">Nama Siswa (Watermark Berjalan)</label>
           <input id="setting-student-name" type="text" placeholder="Otomatis dari form atau ketik nama" />

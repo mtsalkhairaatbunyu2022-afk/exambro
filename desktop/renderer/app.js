@@ -89,6 +89,148 @@
     speedSec: 12
   };
 
+  const savedTextPrefs = (() => {
+    try {
+      const stored = localStorage.getItem('exambro_exam_text_prefs');
+      return stored ? JSON.parse(stored) : null;
+    } catch (_) {
+      return null;
+    }
+  })();
+
+  const examTextPrefs = {
+    examFontSize: (savedTextPrefs && savedTextPrefs.examFontSize) || '115',
+    examSharpness: (savedTextPrefs && savedTextPrefs.examSharpness) || 'sharp',
+    examCardContrast: (savedTextPrefs && savedTextPrefs.examCardContrast) || 'high'
+  };
+
+  function syncExamTextChipsUi() {
+    document.querySelectorAll('.chip-row[data-group^="exam"]').forEach((row) => {
+      const group = row.getAttribute('data-group');
+      const currentVal = examTextPrefs[group];
+      if (!currentVal) return;
+      row.querySelectorAll('.chip').forEach((chip) => {
+        const val = chip.getAttribute('data-val');
+        chip.classList.toggle('active', val === currentVal);
+      });
+    });
+  }
+  syncExamTextChipsUi();
+
+  function generateExamTextCss(prefs) {
+    let sizeRules = '';
+    if (prefs.examFontSize === '100') {
+      sizeRules = `
+        .M7eMe, [role="heading"] { font-size: 16px !important; line-height: 1.5 !important; }
+        .aDTYNe, .ulDsOb, .OIC90c, .vRMGwf, div[role="listitem"] label, div[role="listitem"] span { font-size: 14px !important; }
+        div.geS5n input:not([type="hidden"]), div.geS5n textarea { font-size: 14px !important; }
+      `;
+    } else if (prefs.examFontSize === '130') {
+      sizeRules = `
+        .M7eMe, [role="heading"] { font-size: 22px !important; line-height: 1.6 !important; }
+        .aDTYNe, .ulDsOb, .OIC90c, .vRMGwf, div[role="listitem"] label, div[role="listitem"] span { font-size: 18.5px !important; }
+        div.geS5n input:not([type="hidden"]), div.geS5n textarea { font-size: 18px !important; }
+      `;
+    } else if (prefs.examFontSize === '145') {
+      sizeRules = `
+        .M7eMe, [role="heading"] { font-size: 25px !important; line-height: 1.65 !important; }
+        .aDTYNe, .ulDsOb, .OIC90c, .vRMGwf, div[role="listitem"] label, div[role="listitem"] span { font-size: 21px !important; }
+        div.geS5n input:not([type="hidden"]), div.geS5n textarea { font-size: 20px !important; }
+      `;
+    } else {
+      sizeRules = `
+        .M7eMe, [role="heading"] { font-size: 19px !important; line-height: 1.55 !important; }
+        .aDTYNe, .ulDsOb, .OIC90c, .vRMGwf, div[role="listitem"] label, div[role="listitem"] span { font-size: 16px !important; }
+        div.geS5n input:not([type="hidden"]), div.geS5n textarea { font-size: 16px !important; }
+      `;
+    }
+
+    let sharpnessRules = '';
+    if (prefs.examSharpness === 'extra-sharp') {
+      sharpnessRules = `
+        .M7eMe, .HoXoMd, .gubaDc, .cBGGJ, .aDTYNe, .ulDsOb, .OIC90c,
+        div[role="listitem"] [role="heading"], div[role="listitem"] p, div[role="listitem"] label,
+        div.geS5n input:not([type="hidden"]), div.geS5n textarea {
+          color: #000000 !important;
+          font-weight: 750 !important;
+          -webkit-font-smoothing: antialiased !important;
+          -webkit-text-stroke: 0.35px #000000 !important;
+          text-shadow: 0 0 0.5px rgba(0,0,0,0.3) !important;
+          letter-spacing: 0.2px !important;
+        }
+      `;
+    } else if (prefs.examSharpness === 'normal') {
+      sharpnessRules = `
+        .M7eMe, .HoXoMd, .gubaDc, .cBGGJ, .aDTYNe, .ulDsOb, .OIC90c,
+        div[role="listitem"] [role="heading"], div[role="listitem"] p, div[role="listitem"] label,
+        div.geS5n input:not([type="hidden"]), div.geS5n textarea {
+          color: #0f172a !important;
+          font-weight: 500 !important;
+          -webkit-font-smoothing: antialiased !important;
+          -webkit-text-stroke: 0px transparent !important;
+        }
+      `;
+    } else {
+      sharpnessRules = `
+        .M7eMe, .HoXoMd, .gubaDc, .cBGGJ, .aDTYNe, .ulDsOb, .OIC90c,
+        div[role="listitem"] [role="heading"], div[role="listitem"] p, div[role="listitem"] label,
+        div.geS5n input:not([type="hidden"]), div.geS5n textarea {
+          color: #000000 !important;
+          font-weight: 650 !important;
+          -webkit-font-smoothing: antialiased !important;
+          -webkit-text-stroke: 0.2px #000000 !important;
+          letter-spacing: 0.15px !important;
+        }
+      `;
+    }
+
+    let cardRules = '';
+    if (prefs.examCardContrast === 'standard') {
+      cardRules = `
+        div.geS5n, div.m7w29c {
+          background-color: #ffffff !important;
+          opacity: 1 !important;
+          border: 1px solid #cbd5e1 !important;
+          box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08) !important;
+        }
+      `;
+    } else {
+      cardRules = `
+        div.geS5n, div.m7w29c {
+          background-color: #ffffff !important;
+          opacity: 1 !important;
+          border: 2px solid #475569 !important;
+          box-shadow: 0 4px 14px rgba(15, 23, 42, 0.15) !important;
+          border-radius: 12px !important;
+          margin-bottom: 22px !important;
+        }
+      `;
+    }
+
+    return (sizeRules + ' ' + sharpnessRules + ' ' + cardRules).replace(/\s+/g, ' ').trim();
+  }
+
+  function applyExamTextSettingsToWebview() {
+    if (!examWebview) return;
+    const css = generateExamTextCss(examTextPrefs);
+    const script = `
+      (function() {
+        try {
+          var el = document.querySelector('#exambro-exam-custom-text-style');
+          if (!el) {
+            el = document.createElement('style');
+            el.id = 'exambro-exam-custom-text-style';
+            (document.head || document.documentElement).appendChild(el);
+          }
+          el.textContent = ${JSON.stringify(css)};
+        } catch (_) {}
+      })();
+    `;
+    try {
+      examWebview.executeJavaScript(script).catch(() => {});
+    } catch (_) {}
+  }
+
   // --- Network badge & security badge ---
   function refreshOnlineBadge() {
     if (navigator.onLine) {
@@ -387,6 +529,7 @@
     examWebview.src = res.url;
     requestAnimationFrame(applyWatermarkStyles);
     setTimeout(applyWatermarkStyles, 260);
+    setTimeout(applyExamTextSettingsToWebview, 450);
   }
 
   urlForm.addEventListener('submit', (e) => {
@@ -781,10 +924,12 @@
       if (examLoadPercent < 82) examLoadPercent = 82;
       const prefix = isManualRefresh ? '🔄 Merefresh halaman...' : '⏳ Memuat halaman...';
       setExamProgressUi(examLoadPercent, `${prefix} ${examLoadPercent}%`);
+      applyExamTextSettingsToWebview();
     });
     examWebview.addEventListener('did-stop-loading', () => {
       if (examView.classList.contains('hidden')) return;
       finishExamLoadingProgress(false);
+      applyExamTextSettingsToWebview();
     });
     examWebview.addEventListener('did-fail-load', (ev) => {
       if (examView.classList.contains('hidden')) return;
@@ -818,9 +963,18 @@
       chip.addEventListener('click', () => {
         row.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
         chip.classList.add('active');
-        const val = parseFloat(chip.getAttribute('data-val'));
-        watermarkPrefs[group] = val;
-        applyWatermarkStyles();
+        const rawVal = chip.getAttribute('data-val');
+        if (group && group.startsWith('exam')) {
+          examTextPrefs[group] = rawVal;
+          try {
+            localStorage.setItem('exambro_exam_text_prefs', JSON.stringify(examTextPrefs));
+          } catch (_) {}
+          applyExamTextSettingsToWebview();
+        } else {
+          const val = parseFloat(rawVal);
+          watermarkPrefs[group] = val;
+          applyWatermarkStyles();
+        }
       });
     });
   });

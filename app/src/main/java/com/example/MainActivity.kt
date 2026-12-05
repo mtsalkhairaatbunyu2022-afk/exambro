@@ -1246,6 +1246,146 @@ private fun SecureExamDialogFlag() {
     }
 }
 
+object ExamTextPrefs {
+    private const val PREFS_NAME = "exambro_exam_text_prefs"
+    fun getFontSize(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("font_size", "115") ?: "115"
+    fun setFontSize(ctx: Context, v: String) =
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("font_size", v).apply()
+
+    fun getSharpness(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("sharpness", "sharp") ?: "sharp"
+    fun setSharpness(ctx: Context, v: String) =
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("sharpness", v).apply()
+
+    fun getCardContrast(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("card_contrast", "high") ?: "high"
+    fun setCardContrast(ctx: Context, v: String) =
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("card_contrast", v).apply()
+}
+
+private fun generateExamTextCss(size: String, sharpness: String, contrast: String): String {
+    val sizeRules = when (size) {
+        "100" -> """
+            .M7eMe, [role="heading"] { font-size: 16px !important; line-height: 1.5 !important; }
+            .aDTYNe, .ulDsOb, .OIC90c, .vRMGwf, div[role="listitem"] label, div[role="listitem"] span { font-size: 14px !important; }
+            div.geS5n input:not([type="hidden"]), div.geS5n textarea { font-size: 14px !important; }
+        """.trimIndent()
+        "130" -> """
+            .M7eMe, [role="heading"] { font-size: 22px !important; line-height: 1.6 !important; }
+            .aDTYNe, .ulDsOb, .OIC90c, .vRMGwf, div[role="listitem"] label, div[role="listitem"] span { font-size: 18.5px !important; }
+            div.geS5n input:not([type="hidden"]), div.geS5n textarea { font-size: 18px !important; }
+        """.trimIndent()
+        "145" -> """
+            .M7eMe, [role="heading"] { font-size: 25px !important; line-height: 1.65 !important; }
+            .aDTYNe, .ulDsOb, .OIC90c, .vRMGwf, div[role="listitem"] label, div[role="listitem"] span { font-size: 21px !important; }
+            div.geS5n input:not([type="hidden"]), div.geS5n textarea { font-size: 20px !important; }
+        """.trimIndent()
+        else -> """
+            .M7eMe, [role="heading"] { font-size: 19px !important; line-height: 1.55 !important; }
+            .aDTYNe, .ulDsOb, .OIC90c, .vRMGwf, div[role="listitem"] label, div[role="listitem"] span { font-size: 16px !important; }
+            div.geS5n input:not([type="hidden"]), div.geS5n textarea { font-size: 16px !important; }
+        """.trimIndent()
+    }
+
+    val sharpnessRules = when (sharpness) {
+        "extra-sharp" -> """
+            .M7eMe, .HoXoMd, .gubaDc, .cBGGJ, .aDTYNe, .ulDsOb, .OIC90c,
+            div[role="listitem"] [role="heading"], div[role="listitem"] p, div[role="listitem"] label,
+            div.geS5n input:not([type="hidden"]), div.geS5n textarea {
+                color: #000000 !important;
+                font-weight: 750 !important;
+                -webkit-font-smoothing: antialiased !important;
+                -webkit-text-stroke: 0.35px #000000 !important;
+                text-shadow: 0 0 0.5px rgba(0,0,0,0.3) !important;
+                letter-spacing: 0.2px !important;
+            }
+        """.trimIndent()
+        "normal" -> """
+            .M7eMe, .HoXoMd, .gubaDc, .cBGGJ, .aDTYNe, .ulDsOb, .OIC90c,
+            div[role="listitem"] [role="heading"], div[role="listitem"] p, div[role="listitem"] label,
+            div.geS5n input:not([type="hidden"]), div.geS5n textarea {
+                color: #0f172a !important;
+                font-weight: 500 !important;
+                -webkit-font-smoothing: antialiased !important;
+                -webkit-text-stroke: 0px transparent !important;
+            }
+        """.trimIndent()
+        else -> """
+            .M7eMe, .HoXoMd, .gubaDc, .cBGGJ, .aDTYNe, .ulDsOb, .OIC90c,
+            div[role="listitem"] [role="heading"], div[role="listitem"] p, div[role="listitem"] label,
+            div.geS5n input:not([type="hidden"]), div.geS5n textarea {
+                color: #000000 !important;
+                font-weight: 650 !important;
+                -webkit-font-smoothing: antialiased !important;
+                -webkit-text-stroke: 0.2px #000000 !important;
+                letter-spacing: 0.15px !important;
+            }
+        """.trimIndent()
+    }
+
+    val cardRules = when (contrast) {
+        "standard" -> """
+            div.geS5n, div.m7w29c {
+                background-color: #ffffff !important;
+                opacity: 1 !important;
+                border: 1px solid #cbd5e1 !important;
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08) !important;
+            }
+        """.trimIndent()
+        else -> """
+            div.geS5n, div.m7w29c {
+                background-color: #ffffff !important;
+                opacity: 1 !important;
+                border: 2px solid #475569 !important;
+                box-shadow: 0 4px 14px rgba(15, 23, 42, 0.15) !important;
+                border-radius: 12px !important;
+                margin-bottom: 22px !important;
+            }
+        """.trimIndent()
+    }
+
+    return (sizeRules + " " + sharpnessRules + " " + cardRules).replace(Regex("\\s+"), " ").trim()
+}
+
+private fun applyExamTextSettingsToWebView(
+    view: android.webkit.WebView?,
+    size: String,
+    sharpness: String,
+    contrast: String
+) {
+    if (view == null) return
+    val zoom = when (size) {
+        "100" -> 100
+        "115" -> 115
+        "130" -> 130
+        "145" -> 145
+        else -> 115
+    }
+    try {
+        view.settings.textZoom = zoom
+    } catch (_: Exception) {}
+
+    val css = generateExamTextCss(size, sharpness, contrast)
+    val escapedCss = css.replace("'", "\\'")
+    view.evaluateJavascript(
+        """
+        (function() {
+            try {
+                var el = document.querySelector('#exambro-exam-custom-text-style');
+                if (!el) {
+                    el = document.createElement('style');
+                    el.id = 'exambro-exam-custom-text-style';
+                    (document.head || document.documentElement).appendChild(el);
+                }
+                el.textContent = '$escapedCss';
+            } catch (_) {}
+        })();
+        """.trimIndent(),
+        null
+    )
+}
+
 @Composable
 fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     var studentName by remember { mutableStateOf("") }
@@ -1254,11 +1394,19 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     val activity = context as? Activity
     var currentWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
 
+    var examTextSize by remember { mutableStateOf(ExamTextPrefs.getFontSize(context)) }
+    var examTextSharpness by remember { mutableStateOf(ExamTextPrefs.getSharpness(context)) }
+    var examCardContrast by remember { mutableStateOf(ExamTextPrefs.getCardContrast(context)) }
+
     // Watermark customization state
     var logoWatermarkOpacity by remember { mutableFloatStateOf(0.11f) }
     var watermarkOpacity by remember { mutableFloatStateOf(0.16f) }
     var watermarkTextSizeSp by remember { mutableIntStateOf(22) }
     var watermarkSpeedSeconds by remember { mutableIntStateOf(12) }
+
+    LaunchedEffect(examTextSize, examTextSharpness, examCardContrast, currentWebView) {
+        applyExamTextSettingsToWebView(currentWebView, examTextSize, examTextSharpness, examCardContrast)
+    }
 
 
 
@@ -1516,18 +1664,129 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
         )
     }
 
-    // Settings Dialog for Watermark & Running Text adjustments
+    // Settings Dialog for Watermark, Running Text, and Question Text adjustments
     if (showSettingsDialog) {
         AlertDialog(
             onDismissRequest = { showSettingsDialog = false },
             title = {
                 SecureExamDialogFlag()
-                Text("⚙️ Pengaturan Running Text Nama")
+                Text("⚙️ Pengaturan Tampilan & Soal Ujian", fontWeight = FontWeight.Bold)
             },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Nama Siswa (Running Text):", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "📝 Teks Soal Google Form",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text("Ukuran Huruf Soal:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        FilterChip(
+                            selected = examTextSize == "100",
+                            onClick = {
+                                examTextSize = "100"
+                                ExamTextPrefs.setFontSize(context, "100")
+                            },
+                            label = { Text("Normal (100%)") }
+                        )
+                        FilterChip(
+                            selected = examTextSize == "115",
+                            onClick = {
+                                examTextSize = "115"
+                                ExamTextPrefs.setFontSize(context, "115")
+                            },
+                            label = { Text("Sedang (115%)") }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        FilterChip(
+                            selected = examTextSize == "130",
+                            onClick = {
+                                examTextSize = "130"
+                                ExamTextPrefs.setFontSize(context, "130")
+                            },
+                            label = { Text("Besar (130%)") }
+                        )
+                        FilterChip(
+                            selected = examTextSize == "145",
+                            onClick = {
+                                examTextSize = "145"
+                                ExamTextPrefs.setFontSize(context, "145")
+                            },
+                            label = { Text("Ekstra (145%)") }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Ketajaman & Ketebalan Huruf:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        FilterChip(
+                            selected = examTextSharpness == "normal",
+                            onClick = {
+                                examTextSharpness = "normal"
+                                ExamTextPrefs.setSharpness(context, "normal")
+                            },
+                            label = { Text("Standar") }
+                        )
+                        FilterChip(
+                            selected = examTextSharpness == "sharp",
+                            onClick = {
+                                examTextSharpness = "sharp"
+                                ExamTextPrefs.setSharpness(context, "sharp")
+                            },
+                            label = { Text("Tajam & Tebal") }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    FilterChip(
+                        selected = examTextSharpness == "extra-sharp",
+                        onClick = {
+                            examTextSharpness = "extra-sharp"
+                            ExamTextPrefs.setSharpness(context, "extra-sharp")
+                        },
+                        label = { Text("Ekstra Tajam (Paling Jelas)") }
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Kontras Kotak Soal:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        FilterChip(
+                            selected = examCardContrast == "standard",
+                            onClick = {
+                                examCardContrast = "standard"
+                                ExamTextPrefs.setCardContrast(context, "standard")
+                            },
+                            label = { Text("Putih Bersih") }
+                        )
+                        FilterChip(
+                            selected = examCardContrast == "high",
+                            onClick = {
+                                examCardContrast = "high"
+                                ExamTextPrefs.setCardContrast(context, "high")
+                            },
+                            label = { Text("Kontras Tinggi (Tegas)") }
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                    Text(
+                        "🛡️ Tampilan Watermark",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text("Nama Siswa (Running Text):", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(4.dp))
                     OutlinedTextField(
                         value = studentName,
                         onValueChange = { studentName = it },
@@ -1537,10 +1796,18 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Transparansi Watermark Logo Al Khairaat:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = logoWatermarkOpacity == 0.07f, onClick = { logoWatermarkOpacity = 0.07f }, label = { Text("Tipis (7%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.11f, onClick = { logoWatermarkOpacity = 0.11f }, label = { Text("Nyaman (11%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.16f, onClick = { logoWatermarkOpacity = 0.16f }, label = { Text("Jelas (16%)") })
+                    }
 
-                    Text("Transparansi Watermark Nama:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Transparansi Watermark Nama:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = watermarkOpacity == 0.10f, onClick = { watermarkOpacity = 0.10f }, label = { Text("Tipis (10%)") })
                         FilterChip(selected = watermarkOpacity == 0.16f, onClick = { watermarkOpacity = 0.16f }, label = { Text("Nyaman (16%)") })
@@ -1548,8 +1815,8 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text("Ukuran Teks Watermark:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Ukuran Teks Watermark Nama:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = watermarkTextSizeSp == 18, onClick = { watermarkTextSizeSp = 18 }, label = { Text("Kecil") })
                         FilterChip(selected = watermarkTextSizeSp == 22, onClick = { watermarkTextSizeSp = 22 }, label = { Text("Sedang") })
@@ -1557,22 +1824,12 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text("Kecepatan Running Text:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Kecepatan Running Text:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = watermarkSpeedSeconds == 16, onClick = { watermarkSpeedSeconds = 16 }, label = { Text("Lambat") })
                         FilterChip(selected = watermarkSpeedSeconds == 12, onClick = { watermarkSpeedSeconds = 12 }, label = { Text("Sedang") })
                         FilterChip(selected = watermarkSpeedSeconds == 8, onClick = { watermarkSpeedSeconds = 8 }, label = { Text("Cepat") })
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                    Text("Transparansi Watermark Logo Al Khairaat:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = logoWatermarkOpacity == 0.07f, onClick = { logoWatermarkOpacity = 0.07f }, label = { Text("Tipis (7%)") })
-                        FilterChip(selected = logoWatermarkOpacity == 0.11f, onClick = { logoWatermarkOpacity = 0.11f }, label = { Text("Nyaman (11%)") })
-                        FilterChip(selected = logoWatermarkOpacity == 0.16f, onClick = { logoWatermarkOpacity = 0.16f }, label = { Text("Jelas (16%)") })
                     }
                 }
             },
@@ -1834,6 +2091,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                             super.doUpdateVisitedHistory(view, url, isReload)
                             injectAntiCopyProtection(view)
                             injectFormFieldExtractor(view)
+                            applyExamTextSettingsToWebView(view, examTextSize, examTextSharpness, examCardContrast)
                         }
 
                         override fun onPageFinished(view: android.webkit.WebView, url: String) {
@@ -1843,6 +2101,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                             }
                             injectAntiCopyProtection(view)
                             injectFormFieldExtractor(view)
+                            applyExamTextSettingsToWebView(view, examTextSize, examTextSharpness, examCardContrast)
                         }
                     }
                     webChromeClient = object : android.webkit.WebChromeClient() {
@@ -1853,6 +2112,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                 lastInjectedUrl = view.url
                                 injectAntiCopyProtection(view)
                                 injectFormFieldExtractor(view)
+                                applyExamTextSettingsToWebView(view, examTextSize, examTextSharpness, examCardContrast)
                             }
                         }
                     }
