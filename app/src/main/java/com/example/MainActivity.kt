@@ -60,6 +60,8 @@ import androidx.compose.foundation.border
 import androidx.compose.animation.core.*
 import android.content.ClipboardManager
 import android.content.ClipData
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontStyle
@@ -1116,7 +1118,7 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
 
 @Composable
 fun LogoWatermarkOverlay(
-    logoOpacity: Float = 0.13f
+    logoOpacity: Float = 0.20f
 ) {
     val context = LocalContext.current
     val logoBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = context) {
@@ -1125,6 +1127,33 @@ fun LogoWatermarkOverlay(
         }
     }
     val readyBitmap = logoBitmap ?: return
+
+    val sharpColorFilter = remember {
+        val sat = ColorMatrix().apply { setToSaturation(1.42f) }
+        val c = 1.18f
+        val t = (-0.5f * c + 0.5f) * 255f
+        val contrast = ColorMatrix(
+            floatArrayOf(
+                c, 0f, 0f, 0f, t,
+                0f, c, 0f, 0f, t,
+                0f, 0f, c, 0f, t,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        sat.timesAssign(contrast)
+        ColorFilter.colorMatrix(sat)
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "logo_watermark")
+    val phase by infiniteTransition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "logo_float_phase"
+    )
 
     BoxWithConstraints(
         modifier = Modifier
@@ -1144,8 +1173,18 @@ fun LogoWatermarkOverlay(
             bitmap = readyBitmap,
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            alpha = logoOpacity.coerceIn(0.05f, 0.25f),
-            modifier = Modifier.size(watermarkSize)
+            alpha = logoOpacity.coerceIn(0.05f, 0.35f),
+            colorFilter = sharpColorFilter,
+            modifier = Modifier
+                .size(watermarkSize)
+                .graphicsLayer {
+                    val scale = 1.0f + phase * 0.025f
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = phase * 6.dp.toPx()
+                    rotationY = phase * 4.5f
+                    cameraDistance = 14f * density
+                }
         )
     }
 }
@@ -1216,8 +1255,8 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     var currentWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
 
     // Watermark customization state
-    var logoWatermarkOpacity by remember { mutableFloatStateOf(0.13f) }
-    var watermarkOpacity by remember { mutableFloatStateOf(0.20f) }
+    var logoWatermarkOpacity by remember { mutableFloatStateOf(0.20f) }
+    var watermarkOpacity by remember { mutableFloatStateOf(0.24f) }
     var watermarkTextSizeSp by remember { mutableIntStateOf(22) }
     var watermarkSpeedSeconds by remember { mutableIntStateOf(12) }
 
@@ -1531,9 +1570,9 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     Text("Transparansi Watermark Logo Al Khairaat:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = logoWatermarkOpacity == 0.09f, onClick = { logoWatermarkOpacity = 0.09f }, label = { Text("Tipis (9%)") })
-                        FilterChip(selected = logoWatermarkOpacity == 0.13f, onClick = { logoWatermarkOpacity = 0.13f }, label = { Text("Sedang (13%)") })
-                        FilterChip(selected = logoWatermarkOpacity == 0.18f, onClick = { logoWatermarkOpacity = 0.18f }, label = { Text("Jelas (18%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.12f, onClick = { logoWatermarkOpacity = 0.12f }, label = { Text("Tipis (12%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.20f, onClick = { logoWatermarkOpacity = 0.20f }, label = { Text("Sedang (20%)") })
+                        FilterChip(selected = logoWatermarkOpacity == 0.28f, onClick = { logoWatermarkOpacity = 0.28f }, label = { Text("Tajam (28%)") })
                     }
                 }
             },

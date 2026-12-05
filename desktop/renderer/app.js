@@ -83,8 +83,8 @@
 
   const watermarkPrefs = {
     studentName: '',
-    logoOpacity: 0.13,
-    nameOpacity: 0.20,
+    logoOpacity: 0.20,
+    nameOpacity: 0.24,
     nameSizePx: 30,
     speedSec: 12
   };
@@ -294,15 +294,15 @@
   function buildTransparentLogoWatermark() {
     const img = new Image();
     img.onload = () => {
-      const w = img.naturalWidth || 512;
-      const h = img.naturalHeight || 512;
       logoCanvas.width = 1024;
       logoCanvas.height = 1024;
       const ctx = logoCanvas.getContext('2d');
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.clearRect(0, 0, 1024, 1024);
+      ctx.filter = 'contrast(1.24) saturate(1.48) brightness(0.96)';
       ctx.drawImage(img, 0, 0, 1024, 1024);
+      ctx.filter = 'none';
       applyWatermarkStyles();
     };
     img.src = '../assets/icon.png';
@@ -324,7 +324,7 @@
     if (trimmedName) {
       nameWatermarkLayer.classList.remove('hidden');
       nameWatermarkText.textContent = trimmedName.toUpperCase();
-      nameWatermarkText.style.color = `rgba(46, 125, 50, ${watermarkPrefs.nameOpacity})`;
+      nameWatermarkText.style.color = `rgba(27, 94, 32, ${watermarkPrefs.nameOpacity})`;
       const basePx = watermarkPrefs.nameSizePx || 30;
       const responsivePx = vw >= 1280 ? basePx : Math.max(20, Math.round(basePx * 0.82));
       nameWatermarkText.style.fontSize = `${responsivePx}px`;

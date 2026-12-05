@@ -517,9 +517,21 @@ body {
 .logo-watermark-canvas {
   object-fit: contain;
   pointer-events: none;
-  opacity: 0.13;
+  opacity: 0.20;
   max-width: 94vw;
   max-height: 92vh;
+  will-change: transform;
+  filter: drop-shadow(0 6px 18px rgba(0, 77, 64, 0.22));
+  animation: logo-watermark-pulse-3d 6s ease-in-out infinite;
+}
+
+@keyframes logo-watermark-pulse-3d {
+  0%, 100% {
+    transform: perspective(760px) translate3d(0, -6px, 0) scale(0.98) rotateY(-5deg) rotateX(2deg);
+  }
+  50% {
+    transform: perspective(760px) translate3d(0, 6px, 0) scale(1.03) rotateY(5deg) rotateX(-2deg);
+  }
 }
 
 .name-watermark-layer {
