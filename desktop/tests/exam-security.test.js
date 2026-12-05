@@ -156,3 +156,12 @@ test('every getElementById reference in renderer app.js exists in index.html', (
   const missing = ids.filter((id) => !html.includes(`id="${id}"`));
   assert.deepEqual(missing, []);
 });
+
+test('desktop main process enables editable context-menu paste outside active exam without blocking Ctrl+V', () => {
+  const mainJs = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(__dirname, '../renderer/styles.css'), 'utf8');
+  assert.match(mainJs, /mainWindow\.webContents\.on\('context-menu'/);
+  assert.match(mainJs, /if\s*\(examState\.active\s*\|\|\s*!params\.isEditable\)\s*return;/);
+  assert.match(mainJs, /mainWindow\.webContents\.paste\(\)/);
+  assert.match(stylesCss, /input,\s*\ntextarea\s*\{[\s\S]*user-select:\s*text;/);
+});

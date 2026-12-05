@@ -159,6 +159,58 @@ function createMainWindow() {
     }
   });
 
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    if (examState.active || !params.isEditable) return;
+
+    let hasClipboardText = false;
+    try {
+      hasClipboardText = clipboard.readText().length > 0;
+    } catch (_) {}
+
+    const editFlags = params.editFlags || {};
+    const contextMenu = Menu.buildFromTemplate([
+      {
+        label: 'Potong (Cut)',
+        enabled: Boolean(editFlags.canCut),
+        click: () => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.cut();
+          }
+        }
+      },
+      {
+        label: 'Salin (Copy)',
+        enabled: Boolean(editFlags.canCopy),
+        click: () => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.copy();
+          }
+        }
+      },
+      {
+        label: 'Tempel (Paste)',
+        enabled: Boolean(editFlags.canPaste || hasClipboardText),
+        click: () => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.paste();
+          }
+        }
+      },
+      { type: 'separator' },
+      {
+        label: 'Pilih Semua (Select All)',
+        enabled: Boolean(editFlags.canSelectAll),
+        click: () => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.selectAll();
+          }
+        }
+      }
+    ]);
+
+    contextMenu.popup({ window: mainWindow });
+  });
+
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   mainWindow.on('blur', () => {

@@ -537,6 +537,11 @@
     launchExam(urlInput.value);
   });
 
+  urlInput.addEventListener('input', () => {
+    urlErrorText.classList.add('hidden');
+    urlStatusText.classList.add('hidden');
+  });
+
   btnPasteUrl.addEventListener('click', async () => {
     const clip = await api.readClipboard();
     if (clip && clip.trim()) {
