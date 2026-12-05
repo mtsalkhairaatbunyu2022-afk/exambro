@@ -822,6 +822,8 @@
     openModal(modalUpdate);
   }
 
+  let hasPromptedUpdate = false;
+
   async function runUpdateCheck(manual = false) {
     try {
       const localMeta = await api.getLocalVersion();
@@ -840,7 +842,10 @@
         updateBannerTitle.textContent = `🔔 Versi Baru v${res.remoteVersionName} Tersedia!`;
         updateBannerDesc.textContent = res.releaseNotes || 'Segera perbarui aplikasi Exambro Desktop.';
         updateBanner.classList.remove('hidden');
-        showUpdateModal(res);
+        if (!hasPromptedUpdate || manual) {
+          hasPromptedUpdate = true;
+          showUpdateModal(res);
+        }
       } else {
         updateBanner.classList.add('hidden');
         if (manual) {
