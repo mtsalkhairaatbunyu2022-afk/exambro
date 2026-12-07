@@ -42,5 +42,10 @@ contextBridge.exposeInMainWorld('exambroDesktop', {
     const listener = () => callback();
     ipcRenderer.on('exam:request-exit-dialog', listener);
     return () => ipcRenderer.removeListener('exam:request-exit-dialog', listener);
+  },
+  onExamWebviewStatus: (callback) => {
+    const listener = (_, payload) => callback(payload);
+    ipcRenderer.on('exam:webview-status', listener);
+    return () => ipcRenderer.removeListener('exam:webview-status', listener);
   }
 });

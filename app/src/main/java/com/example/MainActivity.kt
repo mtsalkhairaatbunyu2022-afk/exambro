@@ -1397,6 +1397,9 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     var studentName by remember { mutableStateOf("") }
     var capturedFormPassword by remember { mutableStateOf("") }
     var hasFilledFormData by remember { mutableStateOf(false) }
+    var isWebViewLoading by remember { mutableStateOf(false) }
+    var isWebViewUnresponsive by remember { mutableStateOf(false) }
+    var lastResponsiveNoticeAt by remember { mutableLongStateOf(0L) }
     val context = LocalContext.current
     val activity = context as? Activity
     var currentWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
@@ -2236,6 +2239,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
 
                         override fun onPageStarted(view: android.webkit.WebView, url: String?, favicon: Bitmap?) {
                             super.onPageStarted(view, url, favicon)
+                            isWebViewLoading = true
                             injectAntiCopyProtection(view)
                         }
 
@@ -2251,6 +2255,8 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
 
                         override fun onPageFinished(view: android.webkit.WebView, url: String) {
                             super.onPageFinished(view, url)
+                            isWebViewLoading = false
+                            isWebViewUnresponsive = false
                             val lower = url.lowercase()
                             if (lower.contains("docs.google.com/forms")) {
                                 hasRenderedExamForm = true
@@ -2261,6 +2267,27 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                             injectAntiCopyProtection(view)
                             injectFormFieldExtractor(view)
                             applyExamTextSettingsToWebView(view, examTextSize, examTextSharpness, examCardContrast)
+                        }
+
+                        override fun onReceivedError(
+                            view: android.webkit.WebView?,
+                            request: android.webkit.WebResourceRequest?,
+                            error: android.webkit.WebResourceError?
+                        ) {
+                            super.onReceivedError(view, request, error)
+                            if (request?.isForMainFrame == true) {
+                                isWebViewLoading = false
+                                isWebViewUnresponsive = true
+                            }
+                        }
+
+                        override fun onRenderProcessGone(
+                            view: android.webkit.WebView?,
+                            detail: android.webkit.RenderProcessGoneDetail?
+                        ): Boolean {
+                            isWebViewLoading = false
+                            isWebViewUnresponsive = true
+                            return true
                         }
                     }
                     webChromeClient = object : android.webkit.WebChromeClient() {
@@ -2315,24 +2342,67 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
             )
         }
 
-        // Tombol Refresh Cepat di pojok kiri atas (bersebelahan dengan settings)
+        // Tombol Refresh Cepat di pojok kiri atas (hanya difungsikan saat halaman tidak merespon)
         androidx.compose.material3.IconButton(
-            onClick = { currentWebView?.reload() },
+            onClick = {
+                val webView = currentWebView ?: return@IconButton
+                if (isWebViewUnresponsive || isWebViewLoading) {
+                    isWebViewUnresponsive = false
+                    webView.reload()
+                    return@IconButton
+                }
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                var settled = false
+                val timeoutRunnable = Runnable {
+                    if (!settled) {
+                        settled = true
+                        isWebViewUnresponsive = true
+                        webView.reload()
+                    }
+                }
+                handler.postDelayed(timeoutRunnable, 900L)
+                webView.evaluateJavascript("1") { result ->
+                    if (settled) return@evaluateJavascript
+                    settled = true
+                    handler.removeCallbacks(timeoutRunnable)
+                    if (result == null) {
+                        isWebViewUnresponsive = true
+                        webView.reload()
+                    } else {
+                        val now = System.currentTimeMillis()
+                        if (now - lastResponsiveNoticeAt <= 4000L) {
+                            lastResponsiveNoticeAt = 0L
+                            webView.reload()
+                        } else {
+                            lastResponsiveNoticeAt = now
+                            Toast.makeText(
+                                context,
+                                "Halaman masih merespon normal (ketuk lagi jika macet)",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            },
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(start = 68.dp, top = 12.dp)
                 .size(48.dp)
                 .background(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    color = if (isWebViewUnresponsive) {
+                        Color(0xFFFFEBEE)
+                    } else {
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                    },
                     shape = androidx.compose.foundation.shape.CircleShape
                 )
                 .testTag("exam_refresh_button")
         ) {
             androidx.compose.material3.Icon(
                 imageVector = Icons.Filled.Refresh,
-                contentDescription = "Muat Ulang Halaman Ujian",
-                tint = Color(0xFF1565C0)
+                contentDescription = "Muat ulang jika halaman tidak merespon",
+                tint = if (isWebViewUnresponsive) Color(0xFFC62828) else Color(0xFF1565C0)
             )
         }
 

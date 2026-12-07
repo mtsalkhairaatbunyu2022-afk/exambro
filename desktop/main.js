@@ -311,6 +311,28 @@ app.on('web-contents-created', (_, contents) => {
   contents.on('did-frame-finish-load', () => injectAll('did-frame-finish-load'));
   contents.on('did-navigate-in-page', () => injectAll('did-navigate-in-page'));
 
+  contents.on('unresponsive', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('exam:webview-status', { status: 'unresponsive' });
+    }
+  });
+
+  contents.on('responsive', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('exam:webview-status', { status: 'responsive' });
+    }
+  });
+
+  contents.on('render-process-gone', (_ev, details) => {
+    if (details && details.reason === 'clean-exit') return;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('exam:webview-status', {
+        status: 'crashed',
+        reason: details ? details.reason : 'unknown'
+      });
+    }
+  });
+
   contents.on('console-message', (_ev, _level, message) => {
     if (typeof message !== 'string' || !message.startsWith('__EXAMBRO_META__:')) return;
     try {

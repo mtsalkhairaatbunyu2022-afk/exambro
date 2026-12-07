@@ -233,3 +233,15 @@ test('form extractor supports radio password jenjang selection and rejects proct
     true
   );
 });
+
+test('desktop exam refresh only handles unresponsive recovery and does not spin during normal form filling', () => {
+  const mainJs = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const preloadJs = fs.readFileSync(path.join(__dirname, '../preload.js'), 'utf8');
+  const appJs = fs.readFileSync(path.join(__dirname, '../renderer/app.js'), 'utf8');
+  assert.match(mainJs, /contents\.on\('unresponsive'/);
+  assert.match(mainJs, /contents\.on\('render-process-gone'/);
+  assert.match(preloadJs, /onExamWebviewStatus/);
+  assert.match(appJs, /handleExamRefreshRequest/);
+  assert.match(appJs, /checkWebviewResponsive/);
+  assert.doesNotMatch(appJs, /Halaman siap 100%/);
+});

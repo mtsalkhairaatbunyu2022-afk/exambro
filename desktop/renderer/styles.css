@@ -597,6 +597,13 @@ textarea {
   color: #1565c0;
 }
 
+.exam-corner-refresh.is-alert {
+  background: #ffebee;
+  border-color: #ef5350;
+  color: #c62828;
+  box-shadow: 0 0 0 4px rgba(239, 83, 80, 0.28), 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
 .refresh-icon {
   display: inline-block;
   line-height: 1;
