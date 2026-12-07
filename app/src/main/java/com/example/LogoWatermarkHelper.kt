@@ -27,8 +27,22 @@ object LogoWatermarkHelper {
             return existing
         }
 
+        val boundsOptions = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+        BitmapFactory.decodeResource(context.resources, resId, boundsOptions)
+
+        var sampleSize = 1
+        val maxDim = maxOf(boundsOptions.outWidth, boundsOptions.outHeight)
+        if (maxDim > 512) {
+            while (maxDim / (sampleSize * 2) >= 384) {
+                sampleSize *= 2
+            }
+        }
+
         val options = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
+            inSampleSize = sampleSize
         }
         val decoded = BitmapFactory.decodeResource(context.resources, resId, options) ?: return null
 

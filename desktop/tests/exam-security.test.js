@@ -245,3 +245,21 @@ test('desktop exam refresh only handles unresponsive recovery and does not spin 
   assert.match(appJs, /checkWebviewResponsive/);
   assert.doesNotMatch(appJs, /Halaman siap 100%/);
 });
+
+test('desktop optimizes startup, update timeouts, TTS caching, and offscreen animations', () => {
+  const mainJs = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const appJs = fs.readFileSync(path.join(__dirname, '../renderer/app.js'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(__dirname, '../renderer/styles.css'), 'utf8');
+  const extractor = getFormExtractorScript();
+
+  assert.match(mainJs, /net\.isOnline\(\)/);
+  assert.match(mainJs, /AbortController/);
+  assert.match(mainJs, /ttsAudioCache/);
+  assert.match(mainJs, /backgroundThrottling:\s*false/);
+  assert.match(mainJs, /if\s*\(eventName === 'did-frame-finish-load' && !isMainFrame\)/);
+  assert.match(appJs, /exambro_cached_update_info/);
+  assert.match(appJs, /showDashboardFeedback/);
+  assert.doesNotMatch(appJs, /\balert\(/);
+  assert.match(stylesCss, /exam-mode-active/);
+  assert.match(extractor, /if \(passwordSent && nameSent && formFilledSent\)/);
+});

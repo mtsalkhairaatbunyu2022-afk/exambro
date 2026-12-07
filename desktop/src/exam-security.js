@@ -282,10 +282,11 @@ function getAntiCopyScript() {
       function lockNoticeLinks(doc) {
         if (!doc) return;
         try {
-          var candidates = doc.querySelectorAll('a[href], [role="link"], [role="button"], span[jsaction], [data-exambro-locked-link="true"]');
+          var candidates = doc.querySelectorAll('a[href]:not([data-exambro-checked="1"]), [role="link"]:not([data-exambro-checked="1"]), [role="button"]:not([data-exambro-checked="1"]), span[jsaction]:not([data-exambro-checked="1"]), [data-exambro-locked-link="true"]:not([data-exambro-checked="1"])');
           for (var i = 0; i < candidates.length; i++) {
             var el = candidates[i];
             if (el.getAttribute && (el.getAttribute('data-exambro-checked') === '1' || el.getAttribute('data-exambro-locked-link') === 'true')) {
+              if (el.setAttribute) el.setAttribute('data-exambro-checked', '1');
               continue;
             }
             if (isProtectedNoticeLink(el)) {
@@ -297,10 +298,12 @@ function getAntiCopyScript() {
                 }
               }
               neutralizeElement(el);
+              if (el.setAttribute) el.setAttribute('data-exambro-checked', '1');
               if (el.querySelectorAll) {
                 var inner = el.querySelectorAll('*');
                 for (var j = 0; j < inner.length; j++) {
                   neutralizeElement(inner[j]);
+                  if (inner[j].setAttribute) inner[j].setAttribute('data-exambro-checked', '1');
                 }
               }
             } else if (el.setAttribute) {
@@ -376,6 +379,14 @@ function getAntiCopyScript() {
                 }
               } catch (_) {}
             };
+            var selTimer = null;
+            var scheduleSelectionClear = function() {
+              if (isEditableTarget(doc.activeElement) || selTimer) return;
+              selTimer = setTimeout(function() {
+                selTimer = null;
+                clearDisallowedSelection();
+              }, 60);
+            };
             var blockLockedLinkEvent = function(e) {
               if (findLockedAncestor(e.target)) {
                 e.preventDefault();
@@ -415,7 +426,7 @@ function getAntiCopyScript() {
                 return false;
               }
             }, true);
-            doc.addEventListener('selectionchange', clearDisallowedSelection, true);
+            doc.addEventListener('selectionchange', scheduleSelectionClear, true);
             doc.addEventListener('keydown', function(e) {
               if (isEditableTarget(e.target)) return;
               var key = e.key || '';
@@ -462,7 +473,7 @@ function getAntiCopyScript() {
           lockTimer = setTimeout(function() {
             lockTimer = null;
             lockNoticeLinks(document);
-          }, 400);
+          }, 450);
         });
         var root = document.documentElement || document.body;
         if (root) {
@@ -692,12 +703,23 @@ function getFormExtractorScript() {
       }
 
       function extractFormFields() {
-        var passwordSent = false;
+        var passwordSent = Boolean(window.__exambroLastSentPwd);
+        var nameSent = Boolean(window.__exambroLastSentName);
+        var formFilledSent = Boolean(window.__exambroFormFilledNotified);
+
+        if (passwordSent && nameSent && formFilledSent) {
+          return;
+        }
+
         var bestName = '';
         var bestNameScore = 0;
 
-        if (hasAnyFilledFormData()) {
+        if (!formFilledSent && hasAnyFilledFormData()) {
           notifyFormFilled();
+        }
+
+        if (passwordSent && nameSent) {
+          return;
         }
 
         var listItems = document.querySelectorAll('div[role="listitem"]');
@@ -728,20 +750,22 @@ function getFormExtractorScript() {
             }
           }
 
-          var nameScore = getNameTitlePriority(titleText);
-          if (nameScore === 0 && inputHint) {
-            nameScore = getNameTitlePriority(inputHint);
-          }
-          if (nameScore > bestNameScore) {
-            var candidateName = readItemChoiceValue(item, textInput);
-            if (candidateName) {
-              bestName = candidateName;
-              bestNameScore = nameScore;
+          if (!nameSent) {
+            var nameScore = getNameTitlePriority(titleText);
+            if (nameScore === 0 && inputHint) {
+              nameScore = getNameTitlePriority(inputHint);
+            }
+            if (nameScore > bestNameScore) {
+              var candidateName = readItemChoiceValue(item, textInput);
+              if (candidateName) {
+                bestName = candidateName;
+                bestNameScore = nameScore;
+              }
             }
           }
         }
 
-        if (bestName) {
+        if (bestName && !nameSent) {
           notifyName(bestName);
           notifyFormFilled();
         }
@@ -760,14 +784,14 @@ function getFormExtractorScript() {
         window.__exambroFieldExtractorInstalled = true;
         var debounceTimer = null;
         var scheduleExtract = function() {
-          if (hasAnyFilledFormData()) {
+          if (!window.__exambroFormFilledNotified && hasAnyFilledFormData()) {
             notifyFormFilled();
           }
           if (debounceTimer) clearTimeout(debounceTimer);
           debounceTimer = setTimeout(function() {
             debounceTimer = null;
             extractFormFields();
-          }, 300);
+          }, 320);
         };
         var markUserChange = function(ev) {
           var t = ev && ev.target;
@@ -790,18 +814,21 @@ function getFormExtractorScript() {
         if (typeof MutationObserver !== 'undefined') {
           var extractTimer = null;
           var obs = new MutationObserver(function() {
+            if (window.__exambroFormFilledNotified && window.__exambroLastSentPwd && window.__exambroLastSentName) {
+              return;
+            }
             if (extractTimer) return;
             extractTimer = setTimeout(function() {
               extractTimer = null;
               extractFormFields();
-            }, 400);
+            }, 450);
           });
           var rootEl = document.body || document.documentElement;
           if (rootEl) {
             obs.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'aria-checked'] });
           }
         }
-        setInterval(extractFormFields, 3500);
+        setInterval(extractFormFields, 6000);
       }
     })();
   `;

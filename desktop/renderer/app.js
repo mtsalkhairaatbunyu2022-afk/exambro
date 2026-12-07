@@ -61,6 +61,7 @@
   const updateBanner = document.getElementById('update-banner');
   const updateBannerTitle = document.getElementById('update-banner-title');
   const updateBannerDesc = document.getElementById('update-banner-desc');
+  const dashboardUpdateFeedback = document.getElementById('dashboard-update-feedback');
   const appVersionLabel = document.getElementById('app-version-label');
   const modalUpdate = document.getElementById('modal-update');
   const updateModalTitle = document.getElementById('update-modal-title');
@@ -437,14 +438,15 @@
   function buildTransparentLogoWatermark() {
     const img = new Image();
     img.onload = () => {
-      logoCanvas.width = 1024;
-      logoCanvas.height = 1024;
+      const targetDim = 512;
+      logoCanvas.width = targetDim;
+      logoCanvas.height = targetDim;
       const ctx = logoCanvas.getContext('2d');
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      ctx.clearRect(0, 0, 1024, 1024);
+      ctx.clearRect(0, 0, targetDim, targetDim);
       ctx.filter = 'contrast(1.26) saturate(1.50) brightness(0.95)';
-      ctx.drawImage(img, 0, 0, 1024, 1024);
+      ctx.drawImage(img, 0, 0, targetDim, targetDim);
       ctx.filter = 'none';
       applyWatermarkStyles();
     };
@@ -485,7 +487,7 @@
       applyWatermarkStyles();
     });
   });
-  buildTransparentLogoWatermark();
+  setTimeout(buildTransparentLogoWatermark, 0);
 
   // --- Modal Helpers ---
   function openModal(modalEl) {
@@ -533,12 +535,11 @@
     settingStudentName.value = '';
     applyWatermarkStyles();
 
+    document.body.classList.add('exam-mode-active');
     dashboardView.classList.add('hidden');
     examView.classList.remove('hidden');
     examWebview.src = res.url;
     requestAnimationFrame(applyWatermarkStyles);
-    setTimeout(applyWatermarkStyles, 260);
-    setTimeout(applyExamTextSettingsToWebview, 450);
   }
 
   urlForm.addEventListener('submit', (e) => {
@@ -1203,6 +1204,7 @@
     examWebview.src = 'about:blank';
     examView.classList.add('hidden');
     dashboardView.classList.remove('hidden');
+    document.body.classList.remove('exam-mode-active');
   }
 
   document.getElementById('btn-exam-exit').addEventListener('click', openExitExamModal);
@@ -1310,38 +1312,119 @@
   }
 
   let hasPromptedUpdate = false;
+  let dashboardFeedbackTimer = null;
+  let updateCheckInFlight = false;
 
-  async function runUpdateCheck(manual = false) {
+  function showDashboardFeedback(message, type = 'info', autoHideMs = 4200) {
+    if (!dashboardUpdateFeedback) return;
+    if (dashboardFeedbackTimer) {
+      clearTimeout(dashboardFeedbackTimer);
+      dashboardFeedbackTimer = null;
+    }
+    dashboardUpdateFeedback.textContent = message;
+    dashboardUpdateFeedback.classList.remove('hidden', 'is-success', 'is-error');
+    if (type === 'success') dashboardUpdateFeedback.classList.add('is-success');
+    if (type === 'error') dashboardUpdateFeedback.classList.add('is-error');
+    if (autoHideMs > 0) {
+      dashboardFeedbackTimer = setTimeout(() => {
+        dashboardUpdateFeedback.classList.add('hidden');
+      }, autoHideMs);
+    }
+  }
+
+  function applyUpdateBanner(res) {
+    if (!res || !res.hasUpdate) {
+      updateBanner.classList.add('hidden');
+      return;
+    }
+    latestUpdateInfo = res;
+    updateBannerTitle.textContent = `🔔 Versi Baru v${res.remoteVersionName} Tersedia!`;
+    updateBannerDesc.textContent = res.releaseNotes || 'Segera perbarui aplikasi Exambro Desktop.';
+    updateBanner.classList.remove('hidden');
+  }
+
+  async function initLocalVersionAndCachedUpdate() {
     try {
       const localMeta = await api.getLocalVersion();
       if (localMeta && localMeta.versionName) {
         appVersionLabel.textContent = `Versi Desktop v${localMeta.versionName} (Build ${localMeta.versionCode}) • Watermark + Anti Screenshot Aktif`;
       }
-      const res = await api.checkForUpdate();
-      if (!res.ok) {
+      try {
+        const cachedRaw = localStorage.getItem('exambro_cached_update_info');
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw);
+          if (
+            cached &&
+            cached.hasUpdate &&
+            localMeta &&
+            Number(cached.remoteVersionCode || 0) > Number(localMeta.versionCode || 0)
+          ) {
+            applyUpdateBanner(cached);
+          }
+        }
+      } catch (_) {}
+    } catch (_) {}
+  }
+
+  async function runUpdateCheck(manual = false) {
+    if (updateCheckInFlight) return;
+    if (!manual && !navigator.onLine) return;
+
+    updateCheckInFlight = true;
+    const btnManualCheck = document.getElementById('btn-manual-check-update');
+    if (manual && btnManualCheck) {
+      btnManualCheck.disabled = true;
+      btnManualCheck.textContent = '⏳ Memeriksa...';
+    }
+
+    try {
+      const res = await api.checkForUpdate({ manual });
+      if (!res || !res.ok) {
         if (manual) {
-          alert(`Gagal memeriksa pembaruan: ${res.error || 'Periksa koneksi internet.'}`);
+          showDashboardFeedback(
+            res && res.offline
+              ? 'ℹ️ Mode Offline: Tidak tersambung internet, fitur ujian lokal tetap siap digunakan.'
+              : `⚠️ Gagal memeriksa pembaruan: ${(res && res.error) || 'Periksa koneksi internet.'}`,
+            'error',
+            5000
+          );
         }
         return;
       }
+
       if (res.hasUpdate) {
-        latestUpdateInfo = res;
-        updateBannerTitle.textContent = `🔔 Versi Baru v${res.remoteVersionName} Tersedia!`;
-        updateBannerDesc.textContent = res.releaseNotes || 'Segera perbarui aplikasi Exambro Desktop.';
-        updateBanner.classList.remove('hidden');
+        try {
+          localStorage.setItem('exambro_cached_update_info', JSON.stringify(res));
+        } catch (_) {}
+        applyUpdateBanner(res);
         if (!hasPromptedUpdate || manual) {
           hasPromptedUpdate = true;
           showUpdateModal(res);
         }
       } else {
-        updateBanner.classList.add('hidden');
+        try {
+          localStorage.removeItem('exambro_cached_update_info');
+        } catch (_) {}
+        applyUpdateBanner(null);
         if (manual) {
-          alert(
-            `Aplikasi Desktop Anda sudah versi terbaru.\n\nVersi terpasang: v${res.localVersionName} (Build ${res.localVersionCode})\nVersi di server Desktop: v${res.remoteVersionName} (Build ${res.remoteVersionCode})`
+          showDashboardFeedback(
+            `✅ Aplikasi Desktop sudah versi terbaru (v${res.localVersionName} • Build ${res.localVersionCode}).`,
+            'success',
+            4500
           );
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      if (manual) {
+        showDashboardFeedback('⚠️ Gagal memeriksa pembaruan. Silakan coba lagi.', 'error', 4500);
+      }
+    } finally {
+      updateCheckInFlight = false;
+      if (manual && btnManualCheck) {
+        btnManualCheck.disabled = false;
+        btnManualCheck.textContent = '🔄 Cek Pembaruan';
+      }
+    }
   }
 
   const btnOpenUpdateModal = document.getElementById('btn-open-update-modal');
@@ -1454,5 +1537,6 @@
     }
   });
 
-  runUpdateCheck(false);
+  initLocalVersionAndCachedUpdate();
+  setTimeout(() => runUpdateCheck(false), 600);
 })();

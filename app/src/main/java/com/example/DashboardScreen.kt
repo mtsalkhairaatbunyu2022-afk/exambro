@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
@@ -200,13 +201,26 @@ fun DashboardScreen(
     val coroutineScope = rememberCoroutineScope()
 
     var deviceSnapshot by remember { mutableStateOf(readQuickDeviceSnapshot(context)) }
-    val refreshDeviceSnapshotAsync: () -> Unit = remember(context) {
-        {
-            coroutineScope.launch {
-                val updated = withContext(Dispatchers.IO) {
-                    readDeviceCheckSnapshot(context)
+    var lastFullScanMs by remember { mutableStateOf(0L) }
+    val refreshDeviceSnapshotAsync: (Boolean) -> Unit = remember(context) {
+        { forceFull ->
+            val now = System.currentTimeMillis()
+            val shouldRunFullScan = forceFull || (now - lastFullScanMs >= 15_000L)
+            if (shouldRunFullScan) {
+                lastFullScanMs = now
+                coroutineScope.launch {
+                    val updated = withContext(Dispatchers.IO) {
+                        readDeviceCheckSnapshot(context)
+                    }
+                    deviceSnapshot = updated
                 }
-                deviceSnapshot = updated
+            } else {
+                val quick = readQuickDeviceSnapshot(context)
+                deviceSnapshot = deviceSnapshot.copy(
+                    isConnected = quick.isConnected,
+                    connectionLabel = quick.connectionLabel,
+                    batteryPercent = quick.batteryPercent
+                )
             }
         }
     }
@@ -231,10 +245,66 @@ fun DashboardScreen(
     var showCurrentExitPwd by remember { mutableStateOf(false) }
     var showNewExitPwd by remember { mutableStateOf(false) }
 
+    DisposableEffect(context) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val networkCallback = if (cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    coroutineScope.launch {
+                        val quick = readQuickDeviceSnapshot(context)
+                        deviceSnapshot = deviceSnapshot.copy(
+                            isConnected = quick.isConnected,
+                            connectionLabel = quick.connectionLabel,
+                            batteryPercent = quick.batteryPercent
+                        )
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    coroutineScope.launch {
+                        val quick = readQuickDeviceSnapshot(context)
+                        deviceSnapshot = deviceSnapshot.copy(
+                            isConnected = quick.isConnected,
+                            connectionLabel = quick.connectionLabel,
+                            batteryPercent = quick.batteryPercent
+                        )
+                    }
+                }
+
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    coroutineScope.launch {
+                        val quick = readQuickDeviceSnapshot(context)
+                        deviceSnapshot = deviceSnapshot.copy(
+                            isConnected = quick.isConnected,
+                            connectionLabel = quick.connectionLabel,
+                            batteryPercent = quick.batteryPercent
+                        )
+                    }
+                }
+            }
+        } else {
+            null
+        }
+        if (cm != null && networkCallback != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                cm.registerDefaultNetworkCallback(networkCallback)
+            } catch (_: Exception) {
+            }
+        }
+        onDispose {
+            if (cm != null && networkCallback != null) {
+                try {
+                    cm.unregisterNetworkCallback(networkCallback)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                refreshDeviceSnapshotAsync()
+                refreshDeviceSnapshotAsync(false)
                 updateViewModel.triggerAutoCheckIfNeeded(force = false)
             }
         }
@@ -284,8 +354,7 @@ fun DashboardScreen(
             activity?.intent?.removeExtra("SHOW_UPDATE_DIALOG")
             updateViewModel.showUpdateDialog()
         }
-        refreshDeviceSnapshotAsync()
-        updateViewModel.triggerAutoCheckIfNeeded(force = true)
+        refreshDeviceSnapshotAsync(true)
     }
 
     LaunchedEffect(updateState.hasUpdate, updateState.remoteInfo) {
@@ -459,7 +528,7 @@ fun DashboardScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        refreshDeviceSnapshotAsync()
+                        refreshDeviceSnapshotAsync(true)
                         Toast.makeText(context, "Status diperbarui", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.height(48.dp)
@@ -940,7 +1009,7 @@ fun DashboardScreen(
                                 .weight(1f)
                                 .testTag("menu_device_status"),
                             onClick = {
-                                refreshDeviceSnapshotAsync()
+                                refreshDeviceSnapshotAsync(true)
                                 showDeviceStatusDialog = true
                             }
                         )
@@ -1000,7 +1069,7 @@ fun DashboardScreen(
                                     .weight(1f)
                                     .testTag("menu_device_status"),
                                 onClick = {
-                                    refreshDeviceSnapshotAsync()
+                                    refreshDeviceSnapshotAsync(true)
                                     showDeviceStatusDialog = true
                                 }
                             )
@@ -1075,7 +1144,7 @@ fun DashboardScreen(
                             }
                             IconButton(
                                 onClick = {
-                                    refreshDeviceSnapshotAsync()
+                                    refreshDeviceSnapshotAsync(true)
                                     updateViewModel.checkAppUpdate(isManual = true)
                                 },
                                 modifier = Modifier
@@ -1147,30 +1216,44 @@ fun DashboardScreen(
                             }
                         }
 
-                        val infiniteTransition = rememberInfiniteTransition(label = "update_blink")
-                        val alpha by infiniteTransition.animateFloat(
-                            initialValue = 1f,
-                            targetValue = 0.2f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(durationMillis = 600, easing = LinearEasing),
-                                repeatMode = RepeatMode.Reverse
-                            ),
-                            label = "alpha_blink"
-                        )
-
-                        Text(
-                            text = if (updateState.hasUpdate) "PEMBAHARUAN TERSEDIA" else "Aplikasi Sudah Versi Terbaru",
-                            fontFamily = FontFamily(Font(R.font.times)),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (updateState.hasUpdate) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp)
-                                .graphicsLayer(alpha = if (updateState.hasUpdate) alpha else 1f)
-                                .testTag("update_status_text")
-                        )
+                        if (updateState.hasUpdate) {
+                            val infiniteTransition = rememberInfiniteTransition(label = "update_blink")
+                            val blinkAlpha by infiniteTransition.animateFloat(
+                                initialValue = 1f,
+                                targetValue = 0.2f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(durationMillis = 600, easing = LinearEasing),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "alpha_blink"
+                            )
+                            Text(
+                                text = "PEMBAHARUAN TERSEDIA",
+                                fontFamily = FontFamily(Font(R.font.times)),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .graphicsLayer { this.alpha = blinkAlpha }
+                                    .testTag("update_status_text")
+                            )
+                        } else {
+                            Text(
+                                text = "Aplikasi Sudah Versi Terbaru",
+                                fontFamily = FontFamily(Font(R.font.times)),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .testTag("update_status_text")
+                            )
+                        }
                     }
                 }
             }

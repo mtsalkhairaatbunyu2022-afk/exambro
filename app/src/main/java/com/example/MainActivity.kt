@@ -991,7 +991,7 @@ private fun injectAntiCopyProtection(view: android.webkit.WebView) {
             function lockNoticeLinks(doc) {
                 if (!doc) return;
                 try {
-                    var candidates = doc.querySelectorAll('a[href], [role="link"], [role="button"], span[jsaction], [data-exambro-locked-link="true"]');
+                    var candidates = doc.querySelectorAll('a[href]:not([data-exambro-checked="1"]), [role="link"]:not([data-exambro-checked="1"]), [role="button"]:not([data-exambro-checked="1"]), span[jsaction]:not([data-exambro-checked="1"]), [data-exambro-locked-link="true"]:not([data-exambro-checked="1"])');
                     for (var i = 0; i < candidates.length; i++) {
                         var el = candidates[i];
                         if (el.getAttribute && el.getAttribute('data-exambro-checked') === '1') continue;
@@ -1900,10 +1900,19 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     settings.loadsImagesAutomatically = true
                     settings.loadWithOverviewMode = true
                     settings.useWideViewPort = true
-                    settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                    settings.cacheMode = if (AppUpdateRepository.isNetworkAvailable(ctx)) {
+                        android.webkit.WebSettings.LOAD_DEFAULT
+                    } else {
+                        android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
+                    }
                     settings.setSupportZoom(true)
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                        try {
+                            setRendererPriorityPolicy(android.webkit.WebView.RENDERER_PRIORITY_IMPORTANT, true)
+                        } catch (_: Exception) {}
+                    }
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                         settings.isAlgorithmicDarkeningAllowed = false
                     } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
@@ -2063,10 +2072,17 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                 }
 
                                 function extractFormFields() {
-                                    var nameSent = false;
-                                    var passwordSent = false;
-                                    if (hasAnyFilledFormData()) {
+                                    var nameSent = Boolean(window.__exambroLastSentName);
+                                    var passwordSent = Boolean(window.__exambroLastSentPwd);
+                                    var formFilledSent = Boolean(window.__exambroFormFilledNotified);
+                                    if (nameSent && passwordSent && formFilledSent) {
+                                        return;
+                                    }
+                                    if (!formFilledSent && hasAnyFilledFormData()) {
                                         notifyFormFilled();
+                                    }
+                                    if (nameSent && passwordSent) {
+                                        return;
                                     }
                                     var items = document.querySelectorAll('div[role="listitem"], div[data-params], div[role="list"] > div');
                                     for (var i = 0; i < items.length; i++) {
@@ -2173,14 +2189,14 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                     window.__exambroFieldExtractorInstalled = true;
                                     var extractDebounce = null;
                                     var scheduleExtract = function() {
-                                        if (hasAnyFilledFormData()) {
+                                        if (!window.__exambroFormFilledNotified && hasAnyFilledFormData()) {
                                             notifyFormFilled();
                                         }
                                         if (extractDebounce) clearTimeout(extractDebounce);
                                         extractDebounce = setTimeout(function() {
                                             extractDebounce = null;
                                             extractFormFields();
-                                        }, 300);
+                                        }, 320);
                                     };
                                     var markUserChange = function(ev) {
                                         var t = ev && ev.target;
@@ -2200,12 +2216,28 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                     document.addEventListener('submit', function() {
                                         notifyFormFilled();
                                     }, true);
-                                    setInterval(extractFormFields, 3500);
+                                    setInterval(extractFormFields, 6000);
                                 }
                             })();
                             """.trimIndent(),
                             null
                         )
+                    }
+
+                    var lastScriptInjectUrl = ""
+                    var lastScriptInjectMs = 0L
+
+                    fun injectAllScriptsIfNeeded(view: android.webkit.WebView, targetUrl: String?, force: Boolean = false) {
+                        val safeUrl = targetUrl ?: view.url.orEmpty()
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (!force && safeUrl == lastScriptInjectUrl && now - lastScriptInjectMs < 700L) {
+                            return
+                        }
+                        lastScriptInjectUrl = safeUrl
+                        lastScriptInjectMs = now
+                        injectAntiCopyProtection(view)
+                        injectFormFieldExtractor(view)
+                        applyExamTextSettingsToWebView(view, examTextSize, examTextSharpness, examCardContrast)
                     }
 
                     webViewClient = object : android.webkit.WebViewClient() {
@@ -2240,6 +2272,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                         override fun onPageStarted(view: android.webkit.WebView, url: String?, favicon: Bitmap?) {
                             super.onPageStarted(view, url, favicon)
                             isWebViewLoading = true
+                            lastScriptInjectUrl = ""
                             injectAntiCopyProtection(view)
                         }
 
@@ -2248,9 +2281,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                             if (url != null && url.lowercase().contains("/formresponse")) {
                                 hasFilledFormData = true
                             }
-                            injectAntiCopyProtection(view)
-                            injectFormFieldExtractor(view)
-                            applyExamTextSettingsToWebView(view, examTextSize, examTextSharpness, examCardContrast)
+                            injectAllScriptsIfNeeded(view, url, force = false)
                         }
 
                         override fun onPageFinished(view: android.webkit.WebView, url: String) {
@@ -2264,9 +2295,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                             if (lower.contains("/formresponse")) {
                                 hasFilledFormData = true
                             }
-                            injectAntiCopyProtection(view)
-                            injectFormFieldExtractor(view)
-                            applyExamTextSettingsToWebView(view, examTextSize, examTextSharpness, examCardContrast)
+                            injectAllScriptsIfNeeded(view, url, force = true)
                         }
 
                         override fun onReceivedError(
@@ -2291,14 +2320,12 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                         }
                     }
                     webChromeClient = object : android.webkit.WebChromeClient() {
-                        private var lastInjectedUrl: String? = null
+                        private var lastProgressInjectUrl: String? = null
                         override fun onProgressChanged(view: android.webkit.WebView?, newProgress: Int) {
                             super.onProgressChanged(view, newProgress)
-                            if (view != null && newProgress >= 85 && view.url != lastInjectedUrl) {
-                                lastInjectedUrl = view.url
-                                injectAntiCopyProtection(view)
-                                injectFormFieldExtractor(view)
-                                applyExamTextSettingsToWebView(view, examTextSize, examTextSharpness, examCardContrast)
+                            if (view != null && newProgress >= 85 && view.url != lastProgressInjectUrl) {
+                                lastProgressInjectUrl = view.url
+                                injectAllScriptsIfNeeded(view, view.url, force = false)
                             }
                         }
                     }
@@ -2343,15 +2370,20 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
         }
 
         // Tombol Refresh Cepat di pojok kiri atas (hanya difungsikan saat halaman tidak merespon)
+        val refreshProbeHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
         androidx.compose.material3.IconButton(
             onClick = {
                 val webView = currentWebView ?: return@IconButton
+                webView.settings.cacheMode = if (AppUpdateRepository.isNetworkAvailable(context)) {
+                    android.webkit.WebSettings.LOAD_DEFAULT
+                } else {
+                    android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
+                }
                 if (isWebViewUnresponsive || isWebViewLoading) {
                     isWebViewUnresponsive = false
                     webView.reload()
                     return@IconButton
                 }
-                val handler = android.os.Handler(android.os.Looper.getMainLooper())
                 var settled = false
                 val timeoutRunnable = Runnable {
                     if (!settled) {
@@ -2360,11 +2392,11 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                         webView.reload()
                     }
                 }
-                handler.postDelayed(timeoutRunnable, 900L)
+                refreshProbeHandler.postDelayed(timeoutRunnable, 900L)
                 webView.evaluateJavascript("1") { result ->
                     if (settled) return@evaluateJavascript
                     settled = true
-                    handler.removeCallbacks(timeoutRunnable)
+                    refreshProbeHandler.removeCallbacks(timeoutRunnable)
                     if (result == null) {
                         isWebViewUnresponsive = true
                         webView.reload()

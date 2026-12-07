@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Notification, clipboard, ipcMain, net, screen, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, clipboard, ipcMain, net, screen, session, shell } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -30,6 +30,8 @@ if (process.platform === 'win32') {
 let mainWindow = null;
 let clipboardSweepTimer = null;
 let activeTtsProcess = null;
+let cachedWindowsIdVoiceAvailable = null;
+const ttsAudioCache = new Map();
 
 const examState = {
   active: false,
@@ -111,10 +113,12 @@ function applyKioskLock(enabled) {
       clipboardSweepTimer = setInterval(() => {
         if (examState.active) {
           try {
-            clipboard.clear();
+            if (clipboard.availableFormats().length > 0) {
+              clipboard.clear();
+            }
           } catch (_) {}
         }
-      }, 1500);
+      }, 2000);
     }
   } else {
     if (clipboardSweepTimer) {
@@ -146,6 +150,7 @@ function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
+      backgroundThrottling: false,
       devTools: false
     }
   });
@@ -274,17 +279,22 @@ app.on('web-contents-created', (_, contents) => {
     }
   });
 
-  let lastInjectKey = '';
+  let lastInjectUrl = '';
   let lastInjectAt = 0;
 
-  const injectAll = (eventName) => {
-    const currentUrl = String(contents.getURL() || '');
-    const now = Date.now();
-    const dedupKey = `${eventName}:${currentUrl}`;
-    if (dedupKey === lastInjectKey && now - lastInjectAt < 250) {
+  const injectAll = (eventName, isMainFrame = true) => {
+    if (eventName === 'did-frame-finish-load' && !isMainFrame) {
       return;
     }
-    lastInjectKey = dedupKey;
+    const currentUrl = String(contents.getURL() || '');
+    if (!currentUrl || currentUrl === 'about:blank') {
+      return;
+    }
+    const now = Date.now();
+    if (currentUrl === lastInjectUrl && now - lastInjectAt < 800 && eventName !== 'dom-ready') {
+      return;
+    }
+    lastInjectUrl = currentUrl;
     lastInjectAt = now;
 
     const lowerUrl = currentUrl.toLowerCase();
@@ -306,10 +316,10 @@ app.on('web-contents-created', (_, contents) => {
     contents.executeJavaScript(getFormExtractorScript()).catch(() => {});
   };
 
-  contents.on('dom-ready', () => injectAll('dom-ready'));
-  contents.on('did-finish-load', () => injectAll('did-finish-load'));
-  contents.on('did-frame-finish-load', () => injectAll('did-frame-finish-load'));
-  contents.on('did-navigate-in-page', () => injectAll('did-navigate-in-page'));
+  contents.on('dom-ready', () => injectAll('dom-ready', true));
+  contents.on('did-finish-load', () => injectAll('did-finish-load', true));
+  contents.on('did-frame-finish-load', (_ev, isMainFrame) => injectAll('did-frame-finish-load', isMainFrame));
+  contents.on('did-navigate-in-page', () => injectAll('did-navigate-in-page', true));
 
   contents.on('unresponsive', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -521,11 +531,21 @@ function runWindowsSpeechSynth(text, wavPath, preferIndonesianOnly) {
   });
 }
 
+function cacheTtsAudio(key, payload) {
+  if (!payload || !payload.dataUrl) return;
+  if (ttsAudioCache.size >= 24) {
+    const firstKey = ttsAudioCache.keys().next().value;
+    if (firstKey !== undefined) ttsAudioCache.delete(firstKey);
+  }
+  ttsAudioCache.set(key, payload);
+}
+
 async function fetchOnlineIndonesianTts(text) {
+  if (!net.isOnline()) return null;
   try {
     const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=id&client=tw-ob&q=${encodeURIComponent(text)}`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
+    const timer = setTimeout(() => controller.abort(), 1600);
     const res = await net.fetch(ttsUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
@@ -551,6 +571,11 @@ ipcMain.handle('tts:speak-native', async (_, rawText) => {
     shell.beep();
   } catch (_) {}
 
+  const cached = ttsAudioCache.get(cleanText);
+  if (cached) {
+    return cached;
+  }
+
   if (activeTtsProcess) {
     try {
       activeTtsProcess.kill();
@@ -558,40 +583,50 @@ ipcMain.handle('tts:speak-native', async (_, rawText) => {
     activeTtsProcess = null;
   }
 
-  // 1. Try local Windows Indonesian SAPI5 voice into WAV for reliable <audio> playback
-  if (process.platform === 'win32') {
+  const onlineNow = net.isOnline();
+
+  // 1. Try local Windows Indonesian SAPI5 voice when likely available (skip redundant spawn if offline or known missing)
+  if (process.platform === 'win32' && onlineNow && cachedWindowsIdVoiceAvailable !== false) {
     const wavIdPath = path.join(os.tmpdir(), `exambro-tts-id-${Date.now()}.wav`);
     const idRes = await runWindowsSpeechSynth(cleanText, wavIdPath, true);
     if (idRes.ok && fs.existsSync(wavIdPath)) {
+      cachedWindowsIdVoiceAvailable = true;
       try {
         const wavBuf = fs.readFileSync(wavIdPath);
         fs.unlinkSync(wavIdPath);
         if (wavBuf.length > 500) {
-          return {
+          const payload = {
             ok: true,
             engine: 'windows-sapi-id',
             pitchShiftToMale: true,
             dataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}`
           };
+          cacheTtsAudio(cleanText, payload);
+          return payload;
         }
       } catch (_) {}
     } else {
+      cachedWindowsIdVoiceAvailable = false;
       try { if (fs.existsSync(wavIdPath)) fs.unlinkSync(wavIdPath); } catch (_) {}
     }
   }
 
-  // 2. Try online Indonesian TTS MP3 (clear Indonesian + pitch-shifted to male in <audio>)
-  const onlineDataUrl = await fetchOnlineIndonesianTts(cleanText);
-  if (onlineDataUrl) {
-    return {
-      ok: true,
-      engine: 'online-id-male',
-      pitchShiftToMale: true,
-      dataUrl: onlineDataUrl
-    };
+  // 2. Try online Indonesian TTS MP3 only if online (1.6s tight timeout so slow network never stalls warning)
+  if (onlineNow) {
+    const onlineDataUrl = await fetchOnlineIndonesianTts(cleanText);
+    if (onlineDataUrl) {
+      const payload = {
+        ok: true,
+        engine: 'online-id-male',
+        pitchShiftToMale: true,
+        dataUrl: onlineDataUrl
+      };
+      cacheTtsAudio(cleanText, payload);
+      return payload;
+    }
   }
 
-  // 3. Offline Windows SAPI5 Male WAV fallback (e.g., Microsoft David)
+  // 3. Offline Windows SAPI5 Male WAV fallback (single spawn tries Indonesian first then Male fallback)
   if (process.platform === 'win32') {
     const wavFallbackPath = path.join(os.tmpdir(), `exambro-tts-fb-${Date.now()}.wav`);
     const fbRes = await runWindowsSpeechSynth(cleanText, wavFallbackPath, false);
@@ -600,12 +635,14 @@ ipcMain.handle('tts:speak-native', async (_, rawText) => {
         const wavBuf = fs.readFileSync(wavFallbackPath);
         fs.unlinkSync(wavFallbackPath);
         if (wavBuf.length > 500) {
-          return {
+          const payload = {
             ok: true,
             engine: 'windows-sapi-male',
             pitchShiftToMale: false,
             dataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}`
           };
+          cacheTtsAudio(cleanText, payload);
+          return payload;
         }
       } catch (_) {}
     } else {
@@ -622,12 +659,28 @@ ipcMain.handle('tts:speak-native', async (_, rawText) => {
 
 ipcMain.handle('updater:get-local-version', async () => loadLocalBuildMeta());
 
-ipcMain.handle('updater:check', async () => {
+ipcMain.handle('updater:check', async (_, options = {}) => {
   const localMeta = loadLocalBuildMeta();
+  if (!net.isOnline()) {
+    return {
+      ok: false,
+      offline: true,
+      localMeta,
+      error: 'Perangkat sedang offline. Fitur ujian tetap siap digunakan.'
+    };
+  }
+
+  const isManual = Boolean(options && options.manual);
+  const timeoutMs = isManual ? 7000 : 3500;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
   try {
     const response = await net.fetch(`${CLOUDFLARE_UPDATE_URL}?t=${Date.now()}`, {
-      cache: 'no-store'
+      cache: 'no-store',
+      signal: controller.signal
     });
+    clearTimeout(timer);
     if (!response.ok) {
       return { ok: false, localMeta, error: `HTTP ${response.status}` };
     }
@@ -643,7 +696,16 @@ ipcMain.handle('updater:check', async () => {
     }
     return { ok: true, ...evaluation };
   } catch (err) {
-    return { ok: false, localMeta, error: String(err?.message || 'Gagal memeriksa pembaruan') };
+    clearTimeout(timer);
+    const isAbort = err && (err.name === 'AbortError' || String(err.message || '').toLowerCase().includes('abort'));
+    return {
+      ok: false,
+      timeout: isAbort,
+      localMeta,
+      error: isAbort
+        ? 'Koneksi ke server pembaruan terlalu lambat (timeout).'
+        : String(err?.message || 'Gagal memeriksa pembaruan')
+    };
   }
 });
 
@@ -746,6 +808,10 @@ ipcMain.handle('updater:launch-exe', async (_, filePath) => {
 });
 
 app.whenReady().then(() => {
+  try {
+    const examSession = session.fromPartition('persist:exam');
+    examSession.setSpellCheckerEnabled(false);
+  } catch (_) {}
   createMainWindow();
 
   app.on('activate', () => {

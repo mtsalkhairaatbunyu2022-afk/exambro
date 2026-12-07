@@ -3,6 +3,8 @@ package com.example
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -33,7 +35,7 @@ sealed class UpdateCheckOutcome {
     data class UpdateAvailable(val info: RemoteVersionInfo) : UpdateCheckOutcome()
     data class UpToDate(val serverVersionName: String) : UpdateCheckOutcome()
     data object NotConfigured : UpdateCheckOutcome()
-    data class Failure(val message: String) : UpdateCheckOutcome()
+    data class Failure(val message: String, val isOffline: Boolean = false) : UpdateCheckOutcome()
 }
 
 data class AppUpdateUiState(
@@ -59,17 +61,38 @@ class AppUpdateRepository {
         private const val KEY_SAVED_UPDATE_APK = "saved_update_apk"
         private const val KEY_SAVED_UPDATE_NOTES = "saved_update_notes"
         private const val PLACEHOLDER_DOMAIN = "DOMAIN-CLOUDFLARE-EXAMBRO-ANDA.pages.dev"
-        private const val TIMEOUT_SECONDS = 15L
 
-        private val httpClient: OkHttpClient by lazy {
+        private val autoHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
-                .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                .callTimeout(20L, TimeUnit.SECONDS)
+                .connectTimeout(4L, TimeUnit.SECONDS)
+                .readTimeout(5L, TimeUnit.SECONDS)
+                .callTimeout(7L, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .retryOnConnectionFailure(false)
+                .build()
+        }
+
+        private val manualHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(7L, TimeUnit.SECONDS)
+                .readTimeout(8L, TimeUnit.SECONDS)
+                .callTimeout(11L, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .retryOnConnectionFailure(true)
                 .build()
+        }
+
+        fun isNetworkAvailable(context: Context): Boolean {
+            return try {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val network = cm?.activeNetwork ?: return false
+                val caps = cm.getNetworkCapabilities(network) ?: return false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 
@@ -157,10 +180,17 @@ class AppUpdateRepository {
         return if (clean.endsWith(".json", ignoreCase = true)) clean else "$clean/version.json"
     }
 
-    suspend fun checkAppUpdate(context: Context): UpdateCheckOutcome = withContext(Dispatchers.IO) {
+    suspend fun checkAppUpdate(context: Context, isManual: Boolean = true): UpdateCheckOutcome = withContext(Dispatchers.IO) {
         val baseManifestUrl = getManifestUrl(context)
         if (isPlaceholderUrl(baseManifestUrl)) {
             return@withContext UpdateCheckOutcome.NotConfigured
+        }
+
+        if (!isNetworkAvailable(context)) {
+            return@withContext UpdateCheckOutcome.Failure(
+                message = "Perangkat sedang offline. Fitur ujian lokal tetap siap digunakan.",
+                isOffline = true
+            )
         }
 
         try {
@@ -175,7 +205,8 @@ class AppUpdateRepository {
                 .header("User-Agent", "Exambro-Android/${BuildConfig.VERSION_NAME}")
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
+            val client = if (isManual) manualHttpClient else autoHttpClient
+            client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext UpdateCheckOutcome.Failure(
                         "Server update merespons kode ${response.code}. Coba lagi nanti."
@@ -221,7 +252,7 @@ class AppUpdateRepository {
             }
         } catch (_: SocketTimeoutException) {
             UpdateCheckOutcome.Failure(
-                "Koneksi ke server update terlalu lama (timeout 15 detik). Coba lagi."
+                "Koneksi ke server update terlalu lambat (timeout). Coba lagi."
             )
         } catch (_: UnknownHostException) {
             UpdateCheckOutcome.Failure(
@@ -278,7 +309,8 @@ class AppUpdateViewModel(application: Application) : AndroidViewModel(applicatio
     fun triggerAutoCheckIfNeeded(force: Boolean = false) {
         if (MainActivity.isExamActive) return
         val now = System.currentTimeMillis()
-        if (!force && now - lastAutoCheckMs < 15_000L) return
+        if (!force && now - lastAutoCheckMs < 30_000L) return
+        if (!AppUpdateRepository.isNetworkAvailable(getApplication())) return
         lastAutoCheckMs = now
         if (repository.isConfigured(getApplication())) {
             checkAppUpdate(isManual = false)
@@ -297,7 +329,7 @@ class AppUpdateViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         viewModelScope.launch {
-            val outcome = repository.checkAppUpdate(getApplication())
+            val outcome = repository.checkAppUpdate(getApplication(), isManual = isManual)
             _uiState.update { current ->
                 when (outcome) {
                     is UpdateCheckOutcome.UpdateAvailable -> {

@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('exambroDesktop', {
   checkSystemInfo: () => ipcRenderer.invoke('system:check-info'),
   speakNativeTts: (text) => ipcRenderer.invoke('tts:speak-native', text),
   getLocalVersion: () => ipcRenderer.invoke('updater:get-local-version'),
-  checkForUpdate: () => ipcRenderer.invoke('updater:check'),
+  checkForUpdate: (options) => ipcRenderer.invoke('updater:check', options),
   openExternalUrl: (url) => ipcRenderer.invoke('updater:open-url', url),
   downloadUpdateExe: (downloadUrl, versionName) =>
     ipcRenderer.invoke('updater:download-exe', { downloadUrl, versionName }),
