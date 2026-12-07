@@ -31,15 +31,29 @@ object ExitPasswordManager {
         return sha256(normalized) == expectedHash
     }
 
+    fun shouldRequireExitPassword(
+        context: Context,
+        hasFilledFormData: Boolean,
+        capturedFormPassword: String?
+    ): Boolean {
+        if (!isExitPasswordEnabled(context)) return false
+        val normalizedFormPassword = capturedFormPassword?.trim().orEmpty()
+        return hasFilledFormData || normalizedFormPassword.isNotEmpty()
+    }
+
     fun verifyExamExitInput(
         context: Context,
         input: String,
-        capturedFormPassword: String?
+        capturedFormPassword: String?,
+        hasFilledFormData: Boolean = true
     ): Boolean {
         if (!isExitPasswordEnabled(context)) return true
+        val normalizedFormPassword = capturedFormPassword?.trim().orEmpty()
+        if (!hasFilledFormData && normalizedFormPassword.isEmpty()) {
+            return true
+        }
         val normalizedInput = input.trim()
         if (normalizedInput.isEmpty()) return false
-        val normalizedFormPassword = capturedFormPassword?.trim().orEmpty()
         if (normalizedFormPassword.isNotEmpty()) {
             return normalizedInput == normalizedFormPassword
         }

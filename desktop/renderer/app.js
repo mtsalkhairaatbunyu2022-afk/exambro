@@ -78,6 +78,7 @@
   let qrStream = null;
   let qrScanRaf = null;
   let hasCapturedFormPassword = false;
+  let hasFilledFormData = false;
   let latestUpdateInfo = null;
   let downloadedUpdatePath = '';
 
@@ -520,6 +521,7 @@
     }
 
     hasCapturedFormPassword = false;
+    hasFilledFormData = false;
     watermarkPrefs.studentName = '';
     settingStudentName.value = '';
     applyWatermarkStyles();
@@ -1009,7 +1011,14 @@
   // --- Exam Exit Flow ---
   async function openExitExamModal() {
     const sec = await api.getSecurityConfig();
-    if (!sec.exitPasswordEnabled) {
+    const requirePassword =
+      typeof sec.shouldRequireExitPassword === 'boolean'
+        ? sec.shouldRequireExitPassword
+        : Boolean(
+            sec.exitPasswordEnabled &&
+              (sec.hasFilledFormData || hasFilledFormData || sec.hasCapturedFormPassword || hasCapturedFormPassword)
+          );
+    if (!requirePassword) {
       const res = await api.verifyAndExitExam('');
       if (res.ok) returnToDashboard();
       return;
@@ -1019,7 +1028,7 @@
     setExitPasswordVisible(false);
     exitErrorText.classList.add('hidden');
     exitHintText.textContent = hasCapturedFormPassword
-      ? 'Masukkan Password / Token Ujian yang tertulis di Google Form untuk keluar.'
+      ? 'Masukkan Password / Token Jenjang yang dipilih di Google Form untuk keluar (Password Pengawas tidak berlaku).'
       : 'Masukkan Password Pengawas (default: 123456) untuk keluar ujian.';
     openModal(modalExitExam);
     setTimeout(() => exitPasswordInput.focus(), 60);
@@ -1036,6 +1045,8 @@
     }
     examLoadPercent = 0;
     isManualRefresh = false;
+    hasCapturedFormPassword = false;
+    hasFilledFormData = false;
     if (btnExamRefresh) btnExamRefresh.classList.remove('is-loading');
     if (examLoadBarWrap) examLoadBarWrap.classList.add('hidden');
     if (examRefreshIndicator) examRefreshIndicator.classList.add('hidden');
@@ -1072,6 +1083,9 @@
     }
     if (meta && typeof meta.hasCapturedFormPassword === 'boolean') {
       hasCapturedFormPassword = meta.hasCapturedFormPassword;
+    }
+    if (meta && typeof meta.hasFilledFormData === 'boolean') {
+      hasFilledFormData = meta.hasFilledFormData;
     }
   });
 

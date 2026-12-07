@@ -6,6 +6,7 @@ const {
   sha256,
   normalizeExamUrl,
   verifyProctorPassword,
+  shouldRequireExitPassword,
   verifyExamExitInput,
   updateExitPassword,
   isBlockedNavigationUrl,
@@ -47,15 +48,56 @@ test('verifyExamExitInput uses captured Google Form password when present and pr
     false
   );
 
-  // Without captured form password, proctor password (default 123456 or custom hash) works
+  // Without captured form password, proctor password (default 123456 or custom hash) works when form was filled
   assert.equal(
     verifyExamExitInput({
       input: '123456',
       capturedFormPassword: '',
       isExitPasswordEnabled: true,
+      hasFilledFormData: true,
       savedHash: null
     }),
     true
+  );
+
+  // When student has NOT filled any form data and no form password was captured, exit is allowed without password
+  assert.equal(
+    shouldRequireExitPassword({
+      isExitPasswordEnabled: true,
+      hasFilledFormData: false,
+      capturedFormPassword: ''
+    }),
+    false
+  );
+  assert.equal(
+    verifyExamExitInput({
+      input: '',
+      capturedFormPassword: '',
+      isExitPasswordEnabled: true,
+      hasFilledFormData: false,
+      savedHash: null
+    }),
+    true
+  );
+
+  // Once student fills any form data, exit password is required even without form password field
+  assert.equal(
+    shouldRequireExitPassword({
+      isExitPasswordEnabled: true,
+      hasFilledFormData: true,
+      capturedFormPassword: ''
+    }),
+    true
+  );
+  assert.equal(
+    verifyExamExitInput({
+      input: '',
+      capturedFormPassword: '',
+      isExitPasswordEnabled: true,
+      hasFilledFormData: true,
+      savedHash: null
+    }),
+    false
   );
 });
 
@@ -164,4 +206,30 @@ test('desktop main process enables editable context-menu paste outside active ex
   assert.match(mainJs, /if\s*\(examState\.active\s*\|\|\s*!params\.isEditable\)\s*return;/);
   assert.match(mainJs, /mainWindow\.webContents\.paste\(\)/);
   assert.match(stylesCss, /input,\s*\ntextarea\s*\{[\s\S]*user-select:\s*text;/);
+});
+
+test('form extractor supports radio password jenjang selection and rejects proctor password once captured', () => {
+  const extractor = getFormExtractorScript();
+  assert.match(extractor, /isLikelyQuizQuestion/);
+  assert.match(extractor, /kode jenjang/);
+  assert.equal(
+    verifyExamExitInput({
+      input: DEFAULT_EXIT_PASSWORD,
+      capturedFormPassword: 'VIII-1',
+      isExitPasswordEnabled: true,
+      hasFilledFormData: true,
+      savedHash: null
+    }),
+    false
+  );
+  assert.equal(
+    verifyExamExitInput({
+      input: 'VIII-1',
+      capturedFormPassword: 'VIII-1',
+      isExitPasswordEnabled: true,
+      hasFilledFormData: true,
+      savedHash: null
+    }),
+    true
+  );
 });

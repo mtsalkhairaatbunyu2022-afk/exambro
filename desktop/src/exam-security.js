@@ -45,17 +45,30 @@ function verifyProctorPassword(input, savedHash) {
   return sha256(normalized) === expectedHash;
 }
 
+function shouldRequireExitPassword({
+  isExitPasswordEnabled = true,
+  hasFilledFormData = false,
+  capturedFormPassword = ''
+}) {
+  if (!isExitPasswordEnabled) return false;
+  return Boolean(hasFilledFormData) || String(capturedFormPassword || '').trim().length > 0;
+}
+
 function verifyExamExitInput({
   input,
   capturedFormPassword,
   isExitPasswordEnabled = true,
+  hasFilledFormData = true,
   savedHash = null
 }) {
   if (!isExitPasswordEnabled) return true;
+  const normalizedFormPassword = String(capturedFormPassword || '').trim();
+  if (!hasFilledFormData && normalizedFormPassword.length === 0) {
+    return true;
+  }
   const normalizedInput = String(input || '').trim();
   if (!normalizedInput) return false;
 
-  const normalizedFormPassword = String(capturedFormPassword || '').trim();
   if (normalizedFormPassword.length > 0) {
     return normalizedInput === normalizedFormPassword;
   }
@@ -476,8 +489,26 @@ function getFormExtractorScript() {
           t.indexOf('kode akses') !== -1 ||
           t.indexOf('kode masuk') !== -1 ||
           t.indexOf('kode soal') !== -1 ||
+          t.indexOf('kode jenjang') !== -1 ||
           t.indexOf('pin ujian') !== -1 ||
-          t.indexOf('pin akses') !== -1;
+          t.indexOf('pin akses') !== -1 ||
+          t.indexOf('pin jenjang') !== -1;
+      }
+
+      function isLikelyQuizQuestion(titleLower) {
+        if (!titleLower) return false;
+        if (titleLower.indexOf('?') !== -1) return true;
+        if (/^\\d+[.)\\s]/.test(titleLower)) return true;
+        return titleLower.indexOf('apa ') !== -1 ||
+          titleLower.indexOf('apakah') !== -1 ||
+          titleLower.indexOf('mengapa') !== -1 ||
+          titleLower.indexOf('bagaimana') !== -1 ||
+          titleLower.indexOf('manakah') !== -1 ||
+          titleLower.indexOf('berikut') !== -1 ||
+          titleLower.indexOf('fungsi ') !== -1 ||
+          titleLower.indexOf('pengertian ') !== -1 ||
+          titleLower.indexOf('kecuali') !== -1 ||
+          titleLower.indexOf('yang dimaksud') !== -1;
       }
 
       function isExcludedNameTitle(titleLower) {
@@ -560,6 +591,11 @@ function getFormExtractorScript() {
           var cv = cleanCandidateValue(combobox.textContent);
           if (cv) return cv;
         }
+        var selectEl = item.querySelector('select');
+        if (selectEl && selectEl.selectedIndex > 0) {
+          var sv = cleanCandidateValue(selectEl.value);
+          if (sv) return sv;
+        }
         return '';
       }
 
@@ -585,10 +621,84 @@ function getFormExtractorScript() {
         }
       }
 
+      function notifyFormFilled() {
+        if (!window.__exambroFormFilledNotified) {
+          window.__exambroFormFilledNotified = true;
+          emitMeta('formFilled', '1');
+        }
+      }
+
+      function isVisibleControl(el) {
+        if (!el || el.nodeType !== 1 || el.disabled) return false;
+        if (el.offsetParent === null && (!el.getClientRects || el.getClientRects().length === 0)) {
+          return false;
+        }
+        return true;
+      }
+
+      function hasAnyFilledFormData() {
+        try {
+          if (window.location && String(window.location.href || '').toLowerCase().indexOf('/formresponse') !== -1) {
+            return true;
+          }
+
+          var textFields = document.querySelectorAll(
+            'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), textarea, [contenteditable="true"], [contenteditable=""]'
+          );
+          for (var i = 0; i < textFields.length; i++) {
+            var tf = textFields[i];
+            if (!isVisibleControl(tf)) continue;
+            var rawVal = tf.isContentEditable ? (tf.textContent || '') : (tf.value || '');
+            if (rawVal.trim().length > 0) {
+              return true;
+            }
+          }
+
+          var listItems = document.querySelectorAll('div[role="listitem"]');
+          var choiceScope = listItems.length > 0 ? listItems : [document];
+          for (var s = 0; s < choiceScope.length; s++) {
+            var root = choiceScope[s];
+            var checked = root.querySelectorAll(
+              'div[role="radio"][aria-checked="true"], div[role="checkbox"][aria-checked="true"], input[type="radio"]:checked, input[type="checkbox"]:checked'
+            );
+            for (var c = 0; c < checked.length; c++) {
+              if (isVisibleControl(checked[c])) {
+                return true;
+              }
+            }
+
+            var selectedOpts = root.querySelectorAll(
+              'div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"], div[role="listbox"] .KKjvXb'
+            );
+            for (var o = 0; o < selectedOpts.length; o++) {
+              var opt = selectedOpts[o];
+              var labelSpan = opt.querySelector('.vRMGwf, span');
+              var rawOpt = opt.getAttribute('data-value') || (labelSpan ? labelSpan.textContent : '') || opt.textContent;
+              if (cleanCandidateValue(rawOpt)) {
+                return true;
+              }
+            }
+
+            var selects = root.querySelectorAll('select');
+            for (var sl = 0; sl < selects.length; sl++) {
+              var selEl = selects[sl];
+              if (isVisibleControl(selEl) && selEl.selectedIndex > 0 && cleanCandidateValue(selEl.value)) {
+                return true;
+              }
+            }
+          }
+        } catch (_) {}
+        return false;
+      }
+
       function extractFormFields() {
         var passwordSent = false;
         var bestName = '';
         var bestNameScore = 0;
+
+        if (hasAnyFilledFormData()) {
+          notifyFormFilled();
+        }
 
         var listItems = document.querySelectorAll('div[role="listitem"]');
         var items = listItems.length > 0
@@ -604,13 +714,15 @@ function getFormExtractorScript() {
           var textInput = item.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea');
           var inputHint = textInput ? ((textInput.getAttribute('aria-label') || '') + ' ' + (textInput.getAttribute('placeholder') || '')).toLowerCase() : '';
 
-          if (!passwordSent && !item.querySelector('div[role="radio"], div[role="checkbox"]')) {
-            var isPasswordTitle = (titleText.length > 0 && titleText.length <= 80 && matchesPasswordKeyword(titleText)) ||
+          if (!passwordSent && !item.querySelector('div[role="checkbox"]')) {
+            var hasRadioChoice = Boolean(item.querySelector('div[role="radio"]'));
+            var isPasswordTitle = (titleText.length > 0 && titleText.length <= 80 && matchesPasswordKeyword(titleText) && (!hasRadioChoice || !isLikelyQuizQuestion(titleText))) ||
               matchesPasswordKeyword(inputHint);
             if (isPasswordTitle) {
               var pwdVal = readItemChoiceValue(item, textInput);
               if (pwdVal.length > 0 && pwdVal.length <= 40) {
                 notifyPassword(pwdVal);
+                notifyFormFilled();
                 passwordSent = true;
               }
             }
@@ -631,12 +743,14 @@ function getFormExtractorScript() {
 
         if (bestName) {
           notifyName(bestName);
+          notifyFormFilled();
         }
 
         if (!passwordSent) {
           var directPwd = document.querySelector('input[type="password"], input[name*="pass" i], input[name*="token" i], input[id*="pass" i], input[id*="token" i]');
           if (directPwd && directPwd.value) {
             notifyPassword(directPwd.value);
+            notifyFormFilled();
           }
         }
       }
@@ -646,15 +760,33 @@ function getFormExtractorScript() {
         window.__exambroFieldExtractorInstalled = true;
         var debounceTimer = null;
         var scheduleExtract = function() {
+          if (hasAnyFilledFormData()) {
+            notifyFormFilled();
+          }
           if (debounceTimer) clearTimeout(debounceTimer);
           debounceTimer = setTimeout(function() {
             debounceTimer = null;
             extractFormFields();
           }, 300);
         };
-        document.addEventListener('input', scheduleExtract, true);
-        document.addEventListener('change', scheduleExtract, true);
+        var markUserChange = function(ev) {
+          var t = ev && ev.target;
+          if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) {
+            if (t.type === 'checkbox' || t.type === 'radio') {
+              if (t.checked) notifyFormFilled();
+            } else {
+              var val = t.isContentEditable ? (t.textContent || '') : (t.value || '');
+              if (val.trim().length > 0) notifyFormFilled();
+            }
+          }
+          scheduleExtract();
+        };
+        document.addEventListener('input', markUserChange, true);
+        document.addEventListener('change', markUserChange, true);
         document.addEventListener('click', scheduleExtract, true);
+        document.addEventListener('submit', function() {
+          notifyFormFilled();
+        }, true);
         if (typeof MutationObserver !== 'undefined') {
           var extractTimer = null;
           var obs = new MutationObserver(function() {
@@ -682,6 +814,7 @@ module.exports = {
   sha256,
   normalizeExamUrl,
   verifyProctorPassword,
+  shouldRequireExitPassword,
   verifyExamExitInput,
   updateExitPassword,
   isBlockedNavigationUrl,

@@ -6,6 +6,7 @@ const path = require('path');
 const {
   ANTI_COPY_CSS,
   normalizeExamUrl,
+  shouldRequireExitPassword,
   verifyExamExitInput,
   updateExitPassword,
   verifyProctorPassword,
@@ -35,6 +36,7 @@ const examState = {
   allowQuit: false,
   url: '',
   hasRenderedExamForm: false,
+  hasFilledFormData: false,
   capturedFormPassword: '',
   studentName: '',
   violationCount: 0,
@@ -285,8 +287,19 @@ app.on('web-contents-created', (_, contents) => {
     lastInjectKey = dedupKey;
     lastInjectAt = now;
 
-    if (currentUrl.toLowerCase().includes('docs.google.com/forms')) {
+    const lowerUrl = currentUrl.toLowerCase();
+    if (lowerUrl.includes('docs.google.com/forms')) {
       examState.hasRenderedExamForm = true;
+    }
+    if (lowerUrl.includes('/formresponse')) {
+      examState.hasFilledFormData = true;
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('exam:meta', {
+          studentName: examState.studentName,
+          hasCapturedFormPassword: examState.capturedFormPassword.length > 0,
+          hasFilledFormData: examState.hasFilledFormData
+        });
+      }
     }
     contents.insertCSS(ANTI_COPY_CSS).catch(() => {});
     contents.executeJavaScript(getAntiCopyScript()).catch(() => {});
@@ -308,14 +321,19 @@ app.on('web-contents-created', (_, contents) => {
 
       if (payload.type === 'formPassword') {
         examState.capturedFormPassword = trimmed;
+        examState.hasFilledFormData = true;
       } else if (payload.type === 'studentName') {
         examState.studentName = trimmed;
+        examState.hasFilledFormData = true;
+      } else if (payload.type === 'formFilled') {
+        examState.hasFilledFormData = true;
       }
 
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('exam:meta', {
           studentName: examState.studentName,
-          hasCapturedFormPassword: examState.capturedFormPassword.length > 0
+          hasCapturedFormPassword: examState.capturedFormPassword.length > 0,
+          hasFilledFormData: examState.hasFilledFormData
         });
       }
     } catch (_) {}
@@ -333,6 +351,7 @@ ipcMain.handle('exam:start', async (_, rawUrl) => {
   examState.active = true;
   examState.url = checked.url;
   examState.hasRenderedExamForm = false;
+  examState.hasFilledFormData = false;
   examState.capturedFormPassword = '';
   examState.studentName = '';
   examState.violationCount = 0;
@@ -348,6 +367,7 @@ ipcMain.handle('exam:verify-exit', async (_, passwordInput) => {
     input: passwordInput,
     capturedFormPassword: examState.capturedFormPassword,
     isExitPasswordEnabled: cfg.exitPasswordEnabled,
+    hasFilledFormData: examState.hasFilledFormData,
     savedHash: cfg.exitPasswordHash
   });
 
@@ -360,6 +380,7 @@ ipcMain.handle('exam:verify-exit', async (_, passwordInput) => {
 
   examState.active = false;
   examState.hasRenderedExamForm = false;
+  examState.hasFilledFormData = false;
   examState.capturedFormPassword = '';
   examState.studentName = '';
   applyKioskLock(false);
@@ -372,7 +393,13 @@ ipcMain.handle('security:get-config', async () => {
   return {
     exitPasswordEnabled: cfg.exitPasswordEnabled,
     hasCustomPassword: Boolean(cfg.exitPasswordHash),
-    hasCapturedFormPassword: examState.capturedFormPassword.length > 0
+    hasCapturedFormPassword: examState.capturedFormPassword.length > 0,
+    hasFilledFormData: examState.hasFilledFormData,
+    shouldRequireExitPassword: shouldRequireExitPassword({
+      isExitPasswordEnabled: cfg.exitPasswordEnabled,
+      hasFilledFormData: examState.hasFilledFormData,
+      capturedFormPassword: examState.capturedFormPassword
+    })
   };
 });
 

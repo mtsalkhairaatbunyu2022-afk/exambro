@@ -82,4 +82,16 @@ class ExitPasswordManagerTest {
         assertTrue(ExitPasswordManager.verifyExamExitInput(context, "123456", null))
         assertFalse(ExitPasswordManager.verifyExamExitInput(context, "VII-1", ""))
     }
+
+    @Test
+    fun exitPasswordIsSkippedWhenNoFormDataHasBeenFilled() {
+        assertFalse(ExitPasswordManager.shouldRequireExitPassword(context, hasFilledFormData = false, capturedFormPassword = ""))
+        assertTrue(ExitPasswordManager.verifyExamExitInput(context, "", "", hasFilledFormData = false))
+
+        assertTrue(ExitPasswordManager.shouldRequireExitPassword(context, hasFilledFormData = true, capturedFormPassword = ""))
+        assertFalse(ExitPasswordManager.verifyExamExitInput(context, "", "", hasFilledFormData = true))
+        assertTrue(ExitPasswordManager.verifyExamExitInput(context, "123456", "", hasFilledFormData = true))
+
+        assertTrue(ExitPasswordManager.shouldRequireExitPassword(context, hasFilledFormData = false, capturedFormPassword = "VII-1"))
+    }
 }

@@ -845,7 +845,8 @@ fun SecureExamApp() {
 
 class WebAppInterface(
     private val onNameExtracted: (String) -> Unit,
-    private val onPasswordExtracted: (String) -> Unit
+    private val onPasswordExtracted: (String) -> Unit,
+    private val onFormFilled: () -> Unit = {}
 ) {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -857,6 +858,11 @@ class WebAppInterface(
     @JavascriptInterface
     fun sendFormPassword(password: String) {
         mainHandler.post { onPasswordExtracted(password) }
+    }
+
+    @JavascriptInterface
+    fun sendFormFilled() {
+        mainHandler.post { onFormFilled() }
     }
 }
 
@@ -1390,6 +1396,7 @@ private fun applyExamTextSettingsToWebView(
 fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     var studentName by remember { mutableStateOf("") }
     var capturedFormPassword by remember { mutableStateOf("") }
+    var hasFilledFormData by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val activity = context as? Activity
     var currentWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
@@ -1514,12 +1521,16 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     var exitPasswordInput by remember { mutableStateOf("") }
     var exitPasswordError by remember { mutableStateOf<String?>(null) }
     var showExitPasswordText by remember { mutableStateOf(false) }
-    val requireExitPassword = remember(showExitDialog) {
-        ExitPasswordManager.isExitPasswordEnabled(context)
+    val requireExitPassword = remember(showExitDialog, hasFilledFormData, capturedFormPassword) {
+        ExitPasswordManager.shouldRequireExitPassword(
+            context = context,
+            hasFilledFormData = hasFilledFormData,
+            capturedFormPassword = capturedFormPassword
+        )
     }
 
     fun attemptExamExit() {
-        if (ExitPasswordManager.verifyExamExitInput(context, exitPasswordInput, capturedFormPassword)) {
+        if (ExitPasswordManager.verifyExamExitInput(context, exitPasswordInput, capturedFormPassword, hasFilledFormData)) {
             MainActivity.isExamActive = false
             MainActivity.isExamDialogOpen = false
             exitPasswordInput = ""
@@ -1569,7 +1580,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     Text(
                         text = when {
                             !requireExitPassword -> "Apakah Anda yakin ingin keluar dari halaman ujian yang aman?"
-                            usingFormPassword -> "Masukkan password yang sama saat mengisi Google Form untuk keluar dari halaman ujian."
+                            usingFormPassword -> "Masukkan password jenjang yang dipilih saat mengisi Google Form untuk keluar (password pengawas tidak berlaku)."
                             else -> "Masukkan password pengawas untuk keluar dari halaman ujian."
                         },
                         style = MaterialTheme.typography.bodyMedium
@@ -1582,7 +1593,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                 exitPasswordError = null
                             },
                             label = {
-                                Text(if (usingFormPassword) "Password Google Form" else "Password Pengawas")
+                                Text(if (usingFormPassword) "Password Jenjang / Form" else "Password Pengawas")
                             },
                             placeholder = { Text("Masukkan password keluar") },
                             singleLine = true,
@@ -1899,13 +1910,18 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                     
                     addJavascriptInterface(
                         WebAppInterface(
-                            onNameExtracted = { name -> studentName = name },
+                            onNameExtracted = { name ->
+                                studentName = name
+                                if (name.isNotBlank()) hasFilledFormData = true
+                            },
                             onPasswordExtracted = { pwd ->
                                 val trimmed = pwd.trim()
                                 if (trimmed.isNotEmpty()) {
                                     capturedFormPassword = trimmed
+                                    hasFilledFormData = true
                                 }
-                            }
+                            },
+                            onFormFilled = { hasFilledFormData = true }
                         ),
                         "Android"
                     )
@@ -1927,8 +1943,26 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                         t.indexOf('kode akses') !== -1 ||
                                         t.indexOf('kode masuk') !== -1 ||
                                         t.indexOf('kode soal') !== -1 ||
+                                        t.indexOf('kode jenjang') !== -1 ||
                                         t.indexOf('pin ujian') !== -1 ||
-                                        t.indexOf('pin akses') !== -1;
+                                        t.indexOf('pin akses') !== -1 ||
+                                        t.indexOf('pin jenjang') !== -1;
+                                }
+
+                                function isLikelyQuizQuestion(titleLower) {
+                                    if (!titleLower) return false;
+                                    if (titleLower.indexOf('?') !== -1) return true;
+                                    if (/^\d+[.)\s]/.test(titleLower)) return true;
+                                    return titleLower.indexOf('apa ') !== -1 ||
+                                        titleLower.indexOf('apakah') !== -1 ||
+                                        titleLower.indexOf('mengapa') !== -1 ||
+                                        titleLower.indexOf('bagaimana') !== -1 ||
+                                        titleLower.indexOf('manakah') !== -1 ||
+                                        titleLower.indexOf('berikut') !== -1 ||
+                                        titleLower.indexOf('fungsi ') !== -1 ||
+                                        titleLower.indexOf('pengertian ') !== -1 ||
+                                        titleLower.indexOf('kecuali') !== -1 ||
+                                        titleLower.indexOf('yang dimaksud') !== -1;
                                 }
 
                                 function notifyName(val) {
@@ -1947,9 +1981,90 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                     }
                                 }
 
+                                function notifyFormFilled() {
+                                    if (!window.__exambroFormFilledNotified) {
+                                        window.__exambroFormFilledNotified = true;
+                                        window.Android.sendFormFilled();
+                                    }
+                                }
+
+                                function cleanChoiceText(raw) {
+                                    var v = String(raw || '').replace(/\s+/g, ' ').trim();
+                                    if (!v || v.length > 80) return '';
+                                    var low = v.toLowerCase();
+                                    if (
+                                        low === 'pilih' ||
+                                        low === 'choose' ||
+                                        low === 'select' ||
+                                        low.indexOf('-- pilih') !== -1 ||
+                                        low.indexOf('pilih ') === 0 ||
+                                        low.indexOf('opsi ') === 0 ||
+                                        low.indexOf('yang lain') === 0
+                                    ) {
+                                        return '';
+                                    }
+                                    return v;
+                                }
+
+                                function isVisibleControl(el) {
+                                    if (!el || el.nodeType !== 1 || el.disabled) return false;
+                                    if (el.offsetParent === null && (!el.getClientRects || el.getClientRects().length === 0)) {
+                                        return false;
+                                    }
+                                    return true;
+                                }
+
+                                function hasAnyFilledFormData() {
+                                    try {
+                                        if (window.location && String(window.location.href || '').toLowerCase().indexOf('/formresponse') !== -1) {
+                                            return true;
+                                        }
+                                        var textFields = document.querySelectorAll(
+                                            'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), textarea, [contenteditable="true"], [contenteditable=""]'
+                                        );
+                                        for (var i = 0; i < textFields.length; i++) {
+                                            var tf = textFields[i];
+                                            if (!isVisibleControl(tf)) continue;
+                                            var rawVal = tf.isContentEditable ? (tf.textContent || '') : (tf.value || '');
+                                            if (rawVal.trim().length > 0) return true;
+                                        }
+                                        var listItems = document.querySelectorAll('div[role="listitem"]');
+                                        var choiceScope = listItems.length > 0 ? listItems : [document];
+                                        for (var s = 0; s < choiceScope.length; s++) {
+                                            var root = choiceScope[s];
+                                            var checked = root.querySelectorAll(
+                                                'div[role="radio"][aria-checked="true"], div[role="checkbox"][aria-checked="true"], input[type="radio"]:checked, input[type="checkbox"]:checked'
+                                            );
+                                            for (var c = 0; c < checked.length; c++) {
+                                                if (isVisibleControl(checked[c])) return true;
+                                            }
+                                            var selectedOpts = root.querySelectorAll(
+                                                'div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"], div[role="listbox"] .KKjvXb'
+                                            );
+                                            for (var o = 0; o < selectedOpts.length; o++) {
+                                                var opt = selectedOpts[o];
+                                                var labelSpan = opt.querySelector('.vRMGwf, span');
+                                                var rawOpt = opt.getAttribute('data-value') || (labelSpan ? labelSpan.textContent : '') || opt.textContent;
+                                                if (cleanChoiceText(rawOpt)) return true;
+                                            }
+                                            var selects = root.querySelectorAll('select');
+                                            for (var sl = 0; sl < selects.length; sl++) {
+                                                var selEl = selects[sl];
+                                                if (isVisibleControl(selEl) && selEl.selectedIndex > 0 && cleanChoiceText(selEl.value)) {
+                                                    return true;
+                                                }
+                                            }
+                                        }
+                                    } catch (_) {}
+                                    return false;
+                                }
+
                                 function extractFormFields() {
                                     var nameSent = false;
                                     var passwordSent = false;
+                                    if (hasAnyFilledFormData()) {
+                                        notifyFormFilled();
+                                    }
                                     var items = document.querySelectorAll('div[role="listitem"], div[data-params], div[role="list"] > div');
                                     for (var i = 0; i < items.length; i++) {
                                         var item = items[i];
@@ -1959,29 +2074,43 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                         var textInput = item.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea');
                                         var inputHint = textInput ? ((textInput.getAttribute('aria-label') || '') + ' ' + (textInput.getAttribute('placeholder') || '')).toLowerCase() : '';
 
-                                        if (!passwordSent && !item.querySelector('div[role="radio"], div[role="checkbox"]')) {
-                                            var isPasswordTitle = (titleText.length > 0 && titleText.length <= 80 && matchesPasswordKeyword(titleText)) ||
+                                        if (!passwordSent && !item.querySelector('div[role="checkbox"]')) {
+                                            var hasRadioChoice = Boolean(item.querySelector('div[role="radio"]'));
+                                            var isPasswordTitle = (titleText.length > 0 && titleText.length <= 80 && matchesPasswordKeyword(titleText) && (!hasRadioChoice || !isLikelyQuizQuestion(titleText))) ||
                                                 matchesPasswordKeyword(inputHint);
                                             if (isPasswordTitle) {
                                                 var pwdVal = '';
                                                 if (textInput && textInput.value && textInput.value.trim() !== '') {
                                                     pwdVal = textInput.value.trim();
                                                 } else {
+                                                    var pwdRadio = item.querySelector('div[role="radio"][aria-checked="true"]');
+                                                    if (pwdRadio) {
+                                                        var radioVal = cleanChoiceText(pwdRadio.getAttribute('data-value') || pwdRadio.textContent || '');
+                                                        if (radioVal) pwdVal = radioVal;
+                                                    }
+                                                }
+                                                if (!pwdVal) {
                                                     var pwdOpt = item.querySelector('div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"]');
                                                     if (pwdOpt) {
-                                                        var optVal = pwdOpt.getAttribute('data-value') || pwdOpt.textContent || '';
-                                                        if (optVal && optVal.trim() !== '' && optVal.toLowerCase().indexOf('pilih') === -1) {
-                                                            pwdVal = optVal.trim();
-                                                        }
+                                                        var optVal = cleanChoiceText(pwdOpt.getAttribute('data-value') || pwdOpt.textContent || '');
+                                                        if (optVal) pwdVal = optVal;
                                                     } else {
                                                         var pwdCombo = item.querySelector('div[role="combobox"]');
-                                                        if (pwdCombo && pwdCombo.textContent && pwdCombo.textContent.trim() !== '' && pwdCombo.textContent.toLowerCase().indexOf('pilih') === -1) {
-                                                            pwdVal = pwdCombo.textContent.trim();
+                                                        if (pwdCombo) {
+                                                            var comboVal = cleanChoiceText(pwdCombo.textContent || '');
+                                                            if (comboVal) pwdVal = comboVal;
+                                                        } else {
+                                                            var pwdSelect = item.querySelector('select');
+                                                            if (pwdSelect && pwdSelect.selectedIndex > 0) {
+                                                                var selectVal = cleanChoiceText(pwdSelect.value || '');
+                                                                if (selectVal) pwdVal = selectVal;
+                                                            }
                                                         }
                                                     }
                                                 }
                                                 if (pwdVal.length > 0 && pwdVal.length <= 40) {
                                                     notifyPassword(pwdVal);
+                                                    notifyFormFilled();
                                                     passwordSent = true;
                                                 }
                                             }
@@ -1990,6 +2119,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                         if (!nameSent && (titleText.indexOf('nama') !== -1 || titleText.indexOf('siswa') !== -1 || titleText.indexOf('peserta') !== -1)) {
                                             if (textInput && textInput.value && textInput.value.trim() !== '') {
                                                 notifyName(textInput.value);
+                                                notifyFormFilled();
                                                 nameSent = true;
                                                 continue;
                                             }
@@ -1998,6 +2128,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                                 var rVal = radio.getAttribute('data-value') || radio.textContent;
                                                 if (rVal && rVal.trim() !== '') {
                                                     notifyName(rVal);
+                                                    notifyFormFilled();
                                                     nameSent = true;
                                                     continue;
                                                 }
@@ -2007,6 +2138,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                                 var oVal = option.getAttribute('data-value') || option.textContent;
                                                 if (oVal && oVal.trim() !== '' && oVal.toLowerCase().indexOf('pilih') === -1) {
                                                     notifyName(oVal);
+                                                    notifyFormFilled();
                                                     nameSent = true;
                                                     continue;
                                                 }
@@ -2016,6 +2148,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                                 var cVal = combobox.textContent;
                                                 if (cVal && cVal.trim() !== '' && cVal.toLowerCase().indexOf('pilih') === -1) {
                                                     notifyName(cVal);
+                                                    notifyFormFilled();
                                                     nameSent = true;
                                                     continue;
                                                 }
@@ -2027,6 +2160,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                         var directPwd = document.querySelector('input[type="password"], input[name*="pass" i], input[name*="token" i], input[id*="pass" i], input[id*="token" i]');
                                         if (directPwd && directPwd.value) {
                                             notifyPassword(directPwd.value);
+                                            notifyFormFilled();
                                         }
                                     }
                                 }
@@ -2036,15 +2170,33 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                                     window.__exambroFieldExtractorInstalled = true;
                                     var extractDebounce = null;
                                     var scheduleExtract = function() {
+                                        if (hasAnyFilledFormData()) {
+                                            notifyFormFilled();
+                                        }
                                         if (extractDebounce) clearTimeout(extractDebounce);
                                         extractDebounce = setTimeout(function() {
                                             extractDebounce = null;
                                             extractFormFields();
                                         }, 300);
                                     };
-                                    document.addEventListener('input', scheduleExtract, true);
-                                    document.addEventListener('change', scheduleExtract, true);
+                                    var markUserChange = function(ev) {
+                                        var t = ev && ev.target;
+                                        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) {
+                                            if (t.type === 'checkbox' || t.type === 'radio') {
+                                                if (t.checked) notifyFormFilled();
+                                            } else {
+                                                var val = t.isContentEditable ? (t.textContent || '') : (t.value || '');
+                                                if (val.trim().length > 0) notifyFormFilled();
+                                            }
+                                        }
+                                        scheduleExtract();
+                                    };
+                                    document.addEventListener('input', markUserChange, true);
+                                    document.addEventListener('change', markUserChange, true);
                                     document.addEventListener('click', scheduleExtract, true);
+                                    document.addEventListener('submit', function() {
+                                        notifyFormFilled();
+                                    }, true);
                                     setInterval(extractFormFields, 3500);
                                 }
                             })();
@@ -2089,6 +2241,9 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
 
                         override fun doUpdateVisitedHistory(view: android.webkit.WebView, url: String?, isReload: Boolean) {
                             super.doUpdateVisitedHistory(view, url, isReload)
+                            if (url != null && url.lowercase().contains("/formresponse")) {
+                                hasFilledFormData = true
+                            }
                             injectAntiCopyProtection(view)
                             injectFormFieldExtractor(view)
                             applyExamTextSettingsToWebView(view, examTextSize, examTextSharpness, examCardContrast)
@@ -2096,8 +2251,12 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
 
                         override fun onPageFinished(view: android.webkit.WebView, url: String) {
                             super.onPageFinished(view, url)
-                            if (url.lowercase().contains("docs.google.com/forms")) {
+                            val lower = url.lowercase()
+                            if (lower.contains("docs.google.com/forms")) {
                                 hasRenderedExamForm = true
+                            }
+                            if (lower.contains("/formresponse")) {
+                                hasFilledFormData = true
                             }
                             injectAntiCopyProtection(view)
                             injectFormFieldExtractor(view)
@@ -2180,11 +2339,25 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
         // Tombol Exit di pojok kanan atas dengan icon panah merah
         androidx.compose.material3.IconButton(
             onClick = {
-                exitPasswordInput = ""
-                exitPasswordError = null
-                showExitPasswordText = false
-                MainActivity.isExamDialogOpen = true
-                showExitDialog = true
+                val mustRequirePassword = ExitPasswordManager.shouldRequireExitPassword(
+                    context = context,
+                    hasFilledFormData = hasFilledFormData,
+                    capturedFormPassword = capturedFormPassword
+                )
+                if (!mustRequirePassword) {
+                    MainActivity.isExamActive = false
+                    MainActivity.isExamDialogOpen = false
+                    exitPasswordInput = ""
+                    exitPasswordError = null
+                    showExitDialog = false
+                    onFinishExam()
+                } else {
+                    exitPasswordInput = ""
+                    exitPasswordError = null
+                    showExitPasswordText = false
+                    MainActivity.isExamDialogOpen = true
+                    showExitDialog = true
+                }
             },
             modifier = Modifier
                 .align(Alignment.TopEnd)
