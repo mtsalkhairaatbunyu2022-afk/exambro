@@ -1,0 +1,8 @@
+{
+  "versionCode": 184,
+  "versionName": "1.0.84",
+  "windowsExeUrl": "https://github.com/mtsalkhairaatbunyu2022-afk/exambro/releases/download/latest/Exambro-MTs-Bunyu-Windows.exe",
+  "releaseNotes": "feat(renderer): add welcome voice warning on app startup",
+  "forceUpdate": false,
+  "updatedAt": "2026-12-12T13:48:04Z"
+}

@@ -1,0 +1,8 @@
+{
+  "versionCode": 182,
+  "versionName": "1.0.82",
+  "apkUrl": "https://github.com/mtsalkhairaatbunyu2022-afk/exambro/releases/download/latest/exambro-release.apk",
+  "releaseNotes": "feat(security): enhance anti-cheat and pre-exam environment validation\n\nImprove examination security by expanding package blacklists, strengthening virtual space and hook detection in the anti-cheat engine, adding overlay window restrictions, and blocking navigation shortcut keys on desktop.",
+  "forceUpdate": false,
+  "updatedAt": "2026-12-12T13:13:34Z"
+}
