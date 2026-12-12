@@ -377,3 +377,31 @@ test('tts helper generates WinRT OneCore + SAPI5 + COM PowerShell script with si
   assert.match(appJs, /forceDirect: true/);
 });
 
+const os = require('node:os');
+const { getCandidateExePaths, commitDownloadedExe } = require('../src/updater');
+
+test('updater generates numbered fallback exe paths and safely commits temp file', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'exambro-upd-test-'));
+  try {
+    const candidates = getCandidateExePaths(tmpDir, '1.0.82', 3);
+    assert.equal(candidates.length, 4);
+    assert.match(candidates[0], /Exambro-MTs-Bunyu-Windows-v1\.0\.82\.exe$/);
+    assert.match(candidates[1], /Exambro-MTs-Bunyu-Windows-v1\.0\.82 \(1\)\.exe$/);
+
+    const tempPath = path.join(tmpDir, '.temp-download.tmp');
+    fs.writeFileSync(tempPath, 'exe-bytes');
+    const res = commitDownloadedExe(tempPath, candidates);
+    assert.equal(res.ok, true);
+    assert.equal(res.filePath, candidates[0]);
+    assert.equal(fs.existsSync(candidates[0]), true);
+    assert.equal(fs.existsSync(tempPath), false);
+
+    const mainJs = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    assert.match(mainJs, /fileStream\.on\('error'/);
+    assert.match(mainJs, /commitDownloadedExe/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+

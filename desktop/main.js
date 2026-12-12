@@ -20,7 +20,9 @@ const {
 const {
   CLOUDFLARE_UPDATE_URL,
   loadLocalBuildMeta,
-  evaluateUpdateResponse
+  evaluateUpdateResponse,
+  getCandidateExePaths,
+  commitDownloadedExe
 } = require('./src/updater');
 const {
   sanitizeTtsText,
@@ -921,21 +923,44 @@ ipcMain.handle('updater:download-exe', async (_, { downloadUrl, versionName }) =
 
     const totalBytes = Number(response.headers.get('content-length')) || 0;
     const downloadsDir = app.getPath('downloads');
-    const safeVersion = String(versionName || 'latest').replace(/[^a-zA-Z0-9._-]/g, '');
-    const filePath = path.join(downloadsDir, `Exambro-MTs-Bunyu-Windows-v${safeVersion}.exe`);
-    const fileStream = fs.createWriteStream(filePath);
+    const safeVersion = String(versionName || 'latest').replace(/[^a-zA-Z0-9._-]/g, '') || 'latest';
+    const tempFilePath = path.join(
+      downloadsDir,
+      `.Exambro-MTs-Bunyu-Windows-v${safeVersion}-${Date.now()}.tmp`
+    );
+    const fileStream = fs.createWriteStream(tempFilePath);
+    let streamError = null;
+    fileStream.on('error', (err) => {
+      streamError = err;
+    });
 
     let receivedBytes = 0;
     const reader = response.body.getReader();
 
     try {
       while (true) {
+        if (streamError) throw streamError;
         const { done, value } = await reader.read();
         if (done) break;
         const chunk = Buffer.from(value);
         receivedBytes += chunk.length;
         if (!fileStream.write(chunk)) {
-          await new Promise((resolve) => fileStream.once('drain', resolve));
+          await new Promise((resolve, reject) => {
+            if (streamError) {
+              reject(streamError);
+              return;
+            }
+            const onDrain = () => {
+              fileStream.removeListener('error', onErr);
+              resolve();
+            };
+            const onErr = (err) => {
+              fileStream.removeListener('drain', onDrain);
+              reject(err);
+            };
+            fileStream.once('drain', onDrain);
+            fileStream.once('error', onErr);
+          });
         }
         if (mainWindow && !mainWindow.isDestroyed()) {
           const percent = totalBytes > 0 ? Math.min(100, Math.round((receivedBytes / totalBytes) * 100)) : null;
@@ -943,23 +968,39 @@ ipcMain.handle('updater:download-exe', async (_, { downloadUrl, versionName }) =
         }
       }
 
+      if (streamError) throw streamError;
+
       await new Promise((resolve, reject) => {
-        fileStream.on('finish', resolve);
-        fileStream.on('error', reject);
+        if (streamError) {
+          reject(streamError);
+          return;
+        }
+        fileStream.once('finish', resolve);
+        fileStream.once('error', reject);
         fileStream.end();
       });
     } catch (streamErr) {
       try { fileStream.destroy(); } catch (_) {}
-      try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch (_) {}
+      try { if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath); } catch (_) {}
       throw streamErr;
     }
 
     if (receivedBytes < 1024 * 1024 || (totalBytes > 0 && receivedBytes < totalBytes)) {
-      try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch (_) {}
+      try { if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath); } catch (_) {}
       return { ok: false, error: 'File unduhan tidak lengkap. Silakan coba lagi.' };
     }
 
-    return { ok: true, filePath };
+    const candidates = getCandidateExePaths(downloadsDir, safeVersion);
+    const committed = commitDownloadedExe(tempFilePath, candidates);
+    if (!committed.ok) {
+      try { if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath); } catch (_) {}
+      return {
+        ok: false,
+        error: 'File pembaruan di folder Downloads sedang dipakai/dikunci oleh Windows. Tutup aplikasi lama atau unduh via Portal Web.'
+      };
+    }
+
+    return { ok: true, filePath: committed.filePath };
   } catch (err) {
     return { ok: false, error: String(err?.message || 'Gagal mengunduh file pembaruan.') };
   }

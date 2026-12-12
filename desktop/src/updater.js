@@ -62,10 +62,49 @@ function evaluateUpdateResponse(localMeta, remoteJson) {
   };
 }
 
+function getCandidateExePaths(downloadsDir, versionName, maxAttempts = 10) {
+  const safeVersion = String(versionName || 'latest').replace(/[^a-zA-Z0-9._-]/g, '') || 'latest';
+  const baseName = `Exambro-MTs-Bunyu-Windows-v${safeVersion}`;
+  const candidates = [path.join(downloadsDir, `${baseName}.exe`)];
+  for (let i = 1; i <= maxAttempts; i++) {
+    candidates.push(path.join(downloadsDir, `${baseName} (${i}).exe`));
+  }
+  return candidates;
+}
+
+function commitDownloadedExe(tempPath, candidatePaths) {
+  let lastErr = null;
+  for (const targetPath of candidatePaths) {
+    try {
+      if (fs.existsSync(targetPath)) {
+        try {
+          fs.unlinkSync(targetPath);
+        } catch (unlinkErr) {
+          if (unlinkErr && (unlinkErr.code === 'EBUSY' || unlinkErr.code === 'EPERM' || unlinkErr.code === 'EACCES')) {
+            lastErr = unlinkErr;
+            continue;
+          }
+        }
+      }
+      fs.renameSync(tempPath, targetPath);
+      return { ok: true, filePath: targetPath };
+    } catch (err) {
+      if (err && (err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES')) {
+        lastErr = err;
+        continue;
+      }
+      throw err;
+    }
+  }
+  return { ok: false, error: lastErr };
+}
+
 module.exports = {
   CLOUDFLARE_UPDATE_URL,
   FALLBACK_PORTAL_URL,
   loadLocalBuildMeta,
   compareSemver,
-  evaluateUpdateResponse
+  evaluateUpdateResponse,
+  getCandidateExePaths,
+  commitDownloadedExe
 };
