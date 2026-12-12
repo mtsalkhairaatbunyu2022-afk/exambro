@@ -152,6 +152,19 @@ class MainActivity : ComponentActivity() {
     fun forceMaxVolume() {
         try {
             val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    audioManager.clearCommunicationDevice()
+                }
+                @Suppress("DEPRECATION")
+                if (audioManager.isBluetoothScoOn) {
+                    audioManager.stopBluetoothSco()
+                    audioManager.isBluetoothScoOn = false
+                }
+                @Suppress("DEPRECATION")
+                audioManager.isSpeakerphoneOn = true
+            } catch (_: Exception) {
+            }
             val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, maxVol, 0)
             
@@ -518,6 +531,42 @@ class MainActivity : ComponentActivity() {
                 tryPlayWelcomeGreeting()
             }, 350L)
         }
+        if (isExamActive && !hasCheatedLockout) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                try {
+                    window?.setHideOverlayWindows(true)
+                } catch (_: Exception) {}
+            }
+            if (AntiCheatEngine.isInMultiWindowOrPip(this)) {
+                triggerViolation("Mode Layar Terpisah (Split-Screen / PiP) terdeteksi saat ujian!")
+            } else if (AntiCheatEngine.getSuspiciousDisplays(this).isNotEmpty()) {
+                triggerViolation("Terdeteksi layar tambahan / screen mirroring saat ujian!")
+            } else if (AntiCheatEngine.getActiveThirdPartyAccessibilityServices(this).isNotEmpty()) {
+                triggerViolation("Layanan Aksesibilitas / Tombol Melayang pihak ketiga aktif saat ujian!")
+            } else if (AntiCheatEngine.getConnectedBluetoothAudioDevices(this).isNotEmpty()) {
+                triggerViolation("Terdeteksi Headset / Audio Bluetooth terhubung saat ujian! Matikan Bluetooth dan lepas headset.")
+            }
+        }
+    }
+
+    override fun onMultiWindowModeChanged(
+        isInMultiWindowMode: Boolean,
+        newConfig: android.content.res.Configuration
+    ) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (isExamActive && isInMultiWindowMode && !hasCheatedLockout) {
+            triggerViolation("Mencoba membuka mode Layar Terpisah (Split-Screen / Multi-Window)!")
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: android.content.res.Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isExamActive && isInPictureInPictureMode && !hasCheatedLockout) {
+            triggerViolation("Mencoba membuka mode Picture-in-Picture saat ujian!")
+        }
     }
 
     fun speak(text: String, queueMode: Int = TextToSpeech.QUEUE_FLUSH) {
@@ -642,6 +691,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
+        if (isExamActive && !hasCheatedLockout && !isExamDialogOpen && ev != null) {
+            val isObscured = (ev.flags and android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED) != 0
+            val isPartiallyObscured =
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
+                    (ev.flags and android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0
+            if (isObscured || isPartiallyObscured) {
+                triggerViolation("Terdeteksi tombol atau jendela melayang (Overlay) menutupi layar ujian!")
+                return true
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (isExamActive) {
             val isClipboardShortcut =
@@ -679,27 +742,12 @@ class MainActivity : ComponentActivity() {
 data class BlockedApp(val name: String, val packageName: String)
 
 fun getDetectedBlockedApps(context: Context): List<BlockedApp> {
-    val pm = context.packageManager
-    val blacklist = listOf(
-        BlockedApp("ChatGPT", "com.openai.chatgpt"),
-        BlockedApp("Copilot", "com.microsoft.copilot"),
-        BlockedApp("Perplexity", "ai.perplexity.app.android"),
-        BlockedApp("Gemini", "com.google.android.apps.bard"),
-        BlockedApp("Claude", "com.anthropic.claude"),
-        BlockedApp("Brainly", "co.brainly"),
-        BlockedApp("Quora", "com.quora.android"),
-        BlockedApp("Meta AI", "com.meta.ai")
-    )
-    val foundApps = mutableListOf<BlockedApp>()
-    for (app in blacklist) {
-        try {
-            pm.getPackageInfo(app.packageName, 0)
-            foundApps.add(app)
-        } catch (e: PackageManager.NameNotFoundException) {
-            // Not installed
-        }
+    return AntiCheatEngine.getDetectedBypassApps(context).map {
+        BlockedApp(
+            name = "${it.name} (${it.category})",
+            packageName = it.packageName
+        )
     }
-    return foundApps
 }
 
 @Composable
@@ -1423,7 +1471,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
     // Settings dialog state
     var showSettingsDialog by remember { mutableStateOf(false) }
     
-    // Manage Exam Lifecycle, FLAG_SECURE, clear clipboard, and reset stats
+    // Manage Exam Lifecycle, FLAG_SECURE, hide overlays, display/split-screen watchdog, and lock task
     LaunchedEffect(Unit) {
         MainActivity.isExamActive = true
         MainActivity.violationCount = 0
@@ -1432,12 +1480,42 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
         clearExamClipboard(context)
         try {
             activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                activity?.window?.setHideOverlayWindows(true)
+            }
         } catch (_: Exception) {
         }
         try {
             activity?.startLockTask()
         } catch (e: Exception) {
             Toast.makeText(context, "Lock Task Mode dimulai. Beberapa fitur bawaan HP dinonaktifkan.", Toast.LENGTH_SHORT).show()
+        }
+
+        // Lightweight watchdog for secondary displays, split-screen, and LockTask unpinning
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        var wasLockTaskActive = false
+        while (MainActivity.isExamActive) {
+            kotlinx.coroutines.delay(2500L)
+            if (!MainActivity.isExamActive) break
+            if (!MainActivity.showWarningDialog && !MainActivity.hasCheatedLockout) {
+                if (AntiCheatEngine.isInMultiWindowOrPip(activity)) {
+                    MainActivity.triggerViolation("Mode Layar Terpisah (Split-Screen) terdeteksi saat ujian!")
+                } else if (AntiCheatEngine.getSuspiciousDisplays(context).isNotEmpty()) {
+                    MainActivity.triggerViolation("Terdeteksi layar tambahan / screen mirroring / perekaman virtual!")
+                } else if (AntiCheatEngine.getActiveThirdPartyAccessibilityServices(context).isNotEmpty()) {
+                    MainActivity.triggerViolation("Layanan Aksesibilitas / Tombol Melayang pihak ketiga aktif saat ujian!")
+                } else if (AntiCheatEngine.getConnectedBluetoothAudioDevices(context).isNotEmpty()) {
+                    MainActivity.triggerViolation("Terdeteksi Headset / Audio Bluetooth terhubung saat ujian! Matikan Bluetooth dan lepas headset.")
+                } else if (am != null) {
+                    val currentLockState = am.lockTaskModeState
+                    if (currentLockState != android.app.ActivityManager.LOCK_TASK_MODE_NONE) {
+                        wasLockTaskActive = true
+                    } else if (wasLockTaskActive) {
+                        wasLockTaskActive = false
+                        MainActivity.triggerViolation("Keluar dari Mode Kunci Layar (Unpin Layar)!")
+                    }
+                }
+            }
         }
     }
     
@@ -1460,6 +1538,10 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
         try {
             window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                window?.setHideOverlayWindows(true)
+            }
+            window?.decorView?.filterTouchesWhenObscured = true
             window?.let { win ->
                 val params = win.attributes
                 params.screenBrightness = 0.90f
@@ -1469,6 +1551,47 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
             insetsController?.isAppearanceLightNavigationBars = true
         } catch (_: Exception) {
         }
+
+        val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+        val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {
+                if (MainActivity.isExamActive && displayId != android.view.Display.DEFAULT_DISPLAY) {
+                    if (AntiCheatEngine.getSuspiciousDisplays(context).isNotEmpty()) {
+                        MainActivity.triggerViolation("Terdeteksi layar eksternal / screen mirroring / perekaman virtual!")
+                    }
+                }
+            }
+
+            override fun onDisplayRemoved(displayId: Int) {}
+
+            override fun onDisplayChanged(displayId: Int) {
+                if (MainActivity.isExamActive && displayId != android.view.Display.DEFAULT_DISPLAY) {
+                    if (AntiCheatEngine.getSuspiciousDisplays(context).isNotEmpty()) {
+                        MainActivity.triggerViolation("Perubahan layar tambahan / mirroring terdeteksi saat ujian!")
+                    }
+                }
+            }
+        }
+        try {
+            displayManager?.registerDisplayListener(displayListener, android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch (_: Exception) {
+        }
+
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val audioDeviceCallback = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) {
+                if (!MainActivity.isExamActive || addedDevices == null) return
+                val hasBt = addedDevices.any { it.isSink && AntiCheatEngine.isBluetoothAudioDeviceType(it.type) }
+                if (hasBt) {
+                    MainActivity.triggerViolation("Terdeteksi Headset / Audio Bluetooth baru saja dihubungkan saat ujian! Matikan Bluetooth agar suara peringatan terdengar.")
+                }
+            }
+        }
+        try {
+            audioManager?.registerAudioDeviceCallback(audioDeviceCallback, android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch (_: Exception) {
+        }
+
         val clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
             if (MainActivity.isExamActive) {
@@ -1494,6 +1617,10 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
             try {
                 window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    window?.setHideOverlayWindows(false)
+                }
+                window?.decorView?.filterTouchesWhenObscured = false
                 window?.let { win ->
                     val params = win.attributes
                     params.screenBrightness = previousBrightness
@@ -1505,6 +1632,14 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                 if (previousLightNavBars != null) {
                     insetsController?.isAppearanceLightNavigationBars = previousLightNavBars
                 }
+            } catch (_: Exception) {
+            }
+            try {
+                displayManager?.unregisterDisplayListener(displayListener)
+            } catch (_: Exception) {
+            }
+            try {
+                audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
             } catch (_: Exception) {
             }
             try {
@@ -1890,6 +2025,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
             factory = { ctx ->
                 SecureExamWebView(ctx).apply {
                     currentWebView = this
+                    filterTouchesWhenObscured = true
                     setBackgroundColor(android.graphics.Color.WHITE)
                     setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                     isVerticalScrollBarEnabled = true

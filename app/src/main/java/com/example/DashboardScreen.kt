@@ -174,8 +174,9 @@ private fun readQuickDeviceSnapshot(context: Context): DeviceCheckSnapshot {
 
 private fun readDeviceCheckSnapshot(context: Context): DeviceCheckSnapshot {
     val quick = readQuickDeviceSnapshot(context)
+    val activity = context as? Activity
     val envViolations = try {
-        AntiCheatEngine.scanEnvironment(context)
+        AntiCheatEngine.scanEnvironment(context, activity)
     } catch (_: Exception) {
         emptyList()
     }
@@ -230,6 +231,9 @@ fun DashboardScreen(
     var showInputLinkDialog by remember { mutableStateOf(false) }
     var showDeviceStatusDialog by remember { mutableStateOf(false) }
     var showGuideDialog by remember { mutableStateOf(false) }
+    var securityBlockReasons by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingSecurityTargetUrl by remember { mutableStateOf<String?>(null) }
+    var isPendingQrLaunch by remember { mutableStateOf(false) }
 
     val updateViewModel: AppUpdateViewModel = viewModel()
     val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
@@ -334,12 +338,45 @@ fun DashboardScreen(
         }
     }
 
-    fun launchQrScanner() {
+    fun openQrScannerDirectly() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             showQrScanner = true
         } else {
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
+    }
+
+    fun verifyPreExamAndProceed(targetUrl: String?, forQrScanner: Boolean) {
+        coroutineScope.launch {
+            val activity = context as? Activity
+            val report = withContext(Dispatchers.IO) {
+                AntiCheatEngine.scanPreExamSecurity(context, activity)
+            }
+            deviceSnapshot = deviceSnapshot.copy(
+                environmentViolations = report.environmentViolations,
+                blockedApps = report.detectedBypassApps.map {
+                    BlockedApp("${it.name} (${it.category})", it.packageName)
+                }
+            )
+            if (report.isAllowedToStartExam) {
+                securityBlockReasons = emptyList()
+                pendingSecurityTargetUrl = null
+                isPendingQrLaunch = false
+                if (forQrScanner) {
+                    openQrScannerDirectly()
+                } else if (!targetUrl.isNullOrBlank()) {
+                    onStartExam(targetUrl)
+                }
+            } else {
+                pendingSecurityTargetUrl = targetUrl
+                isPendingQrLaunch = forQrScanner
+                securityBlockReasons = report.blockingReasons
+            }
+        }
+    }
+
+    fun launchQrScanner() {
+        verifyPreExamAndProceed(targetUrl = null, forQrScanner = true)
     }
 
     LaunchedEffect(Unit) {
@@ -383,8 +420,8 @@ fun DashboardScreen(
                     toneGen.startTone(ToneGenerator.TONE_PROP_ACK, 250)
                 } catch (_: Exception) {
                 }
-                Toast.makeText(context, "Berhasil dipindai! Membuka halaman ujian...", Toast.LENGTH_SHORT).show()
-                onStartExam(scannedUrl)
+                Toast.makeText(context, "QR terbaca! Memeriksa keamanan perangkat...", Toast.LENGTH_SHORT).show()
+                verifyPreExamAndProceed(targetUrl = scannedUrl, forQrScanner = false)
             },
             onClose = {
                 showQrScanner = false
@@ -456,7 +493,7 @@ fun DashboardScreen(
                         }
                         if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
                             showInputLinkDialog = false
-                            onStartExam(trimmed)
+                            verifyPreExamAndProceed(targetUrl = trimmed, forQrScanner = false)
                         } else {
                             urlError = true
                             Toast.makeText(context, "URL harus menggunakan http:// atau https://", Toast.LENGTH_SHORT).show()
@@ -515,7 +552,7 @@ fun DashboardScreen(
                     )
                     DeviceStatusRow(
                         icon = if (isDeviceClean) Icons.Filled.CheckCircle else Icons.Filled.Warning,
-                        title = "Aplikasi AI / Terlarang",
+                        title = "Aplikasi AI / Kloner / Remote",
                         subtitle = if (deviceSnapshot.blockedApps.isEmpty()) {
                             "Tidak ada aplikasi terlarang terdeteksi"
                         } else {
@@ -540,6 +577,76 @@ fun DashboardScreen(
                 TextButton(
                     onClick = { showDeviceStatusDialog = false },
                     modifier = Modifier.height(48.dp)
+                ) {
+                    Text("Tutup")
+                }
+            }
+        )
+    }
+
+    // Dialog 2B: Pemblokiran Masuk Ujian Jika Keamanan Perangkat Bermasalah
+    if (securityBlockReasons.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { securityBlockReasons = emptyList() },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = {
+                Text(
+                    text = "Akses Ujian Ditolak",
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Perangkat belum memenuhi syarat keamanan ujian. Perbaiki hal berikut terlebih dahulu:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    securityBlockReasons.forEachIndexed { idx, reason ->
+                        Text(
+                            text = "${idx + 1}. $reason",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        verifyPreExamAndProceed(
+                            targetUrl = pendingSecurityTargetUrl,
+                            forQrScanner = isPendingQrLaunch
+                        )
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("recheck_security_button")
+                ) {
+                    Text("Periksa Ulang")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        securityBlockReasons = emptyList()
+                        pendingSecurityTargetUrl = null
+                        isPendingQrLaunch = false
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("close_security_block_button")
                 ) {
                     Text("Tutup")
                 }

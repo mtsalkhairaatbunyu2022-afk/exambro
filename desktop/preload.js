@@ -16,7 +16,7 @@ contextBridge.exposeInMainWorld('exambroDesktop', {
   readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   clearClipboard: () => ipcRenderer.invoke('clipboard:clear'),
   checkSystemInfo: () => ipcRenderer.invoke('system:check-info'),
-  speakNativeTts: (text) => ipcRenderer.invoke('tts:speak-native', text),
+  speakNativeTts: (text, options) => ipcRenderer.invoke('tts:speak-native', text, options),
   getLocalVersion: () => ipcRenderer.invoke('updater:get-local-version'),
   checkForUpdate: (options) => ipcRenderer.invoke('updater:check', options),
   openExternalUrl: (url) => ipcRenderer.invoke('updater:open-url', url),

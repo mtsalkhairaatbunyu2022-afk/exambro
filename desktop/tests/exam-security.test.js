@@ -11,6 +11,8 @@ const {
   updateExitPassword,
   isBlockedNavigationUrl,
   isBlockedExamShortcut,
+  findBlockedDesktopProcesses,
+  findBluetoothAudioDevices,
   getAntiCopyScript,
   getFormExtractorScript
 } = require('../src/exam-security');
@@ -263,3 +265,115 @@ test('desktop optimizes startup, update timeouts, TTS caching, and offscreen ani
   assert.match(stylesCss, /exam-mode-active/);
   assert.match(extractor, /if \(passwordSent && nameSent && formFilledSent\)/);
 });
+
+test('desktop blocks Task Manager / reload / overlay shortcuts and detects remote, mirroring, overlay, and AI processes', () => {
+  assert.equal(isBlockedExamShortcut({ key: 'Escape', control: true, shift: true }), true);
+  assert.equal(isBlockedExamShortcut({ key: 'r', control: true }), true);
+  assert.equal(isBlockedExamShortcut({ key: 'F5' }), true);
+  assert.equal(isBlockedExamShortcut({ key: 't', control: true, alt: true }), true);
+  assert.equal(isBlockedExamShortcut({ key: ' ', alt: true }), true);
+
+  const sampleTasklist = [
+    '"explorer.exe","1200","Console","1","45,000 K"',
+    '"AnyDesk.exe","4112","Console","1","28,400 K"',
+    '"scrcpy.exe","5510","Console","1","19,200 K"',
+    '"obs64.exe","8812","Console","1","110,000 K"',
+    '"PowerToys.AlwaysOnTop.exe","9100","Console","1","22,000 K"',
+    '"ChatGPT.exe","9200","Console","1","85,000 K"',
+    '"AnyDesk.exe","4116","Services","0","12,100 K"'
+  ].join('\n');
+
+  const detected = findBlockedDesktopProcesses(sampleTasklist);
+  assert.deepEqual(detected, [
+    'AnyDesk (Remote Desktop)',
+    'scrcpy (Mirroring HP)',
+    'OBS Studio (Rekam Layar)',
+    'PowerToys Always on Top (Overlay)',
+    'ChatGPT Desktop (AI)'
+  ]);
+  assert.deepEqual(findBlockedDesktopProcesses('"chrome.exe","123","Console","1","50,000 K"'), []);
+
+  const mainJs = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(mainJs, /displays\.length > 1/);
+  assert.match(mainJs, /display-added/);
+  assert.match(mainJs, /setPermissionRequestHandler/);
+  assert.match(mainJs, /mainWindow\.moveTop\(\)/);
+});
+
+test('desktop detects connected Bluetooth headsets without false positives on built-in speakers', () => {
+  const samplePnp = [
+    'AudioEndpoint||Speakers (Realtek(R) Audio)',
+    'AudioEndpoint||Microphone Array (Realtek(R) Audio)',
+    'MEDIA|BthA2dp|JBL TUNE510BT Stereo',
+    'Bluetooth|BthHFEnum|JBL TUNE510BT Hands-Free AG Audio',
+    'AudioEndpoint||Headphones (Redmi Buds 4 Stereo)'
+  ].join('\n');
+
+  const detected = findBluetoothAudioDevices(samplePnp);
+  assert.deepEqual(detected, [
+    'JBL TUNE510BT Stereo',
+    'JBL TUNE510BT Hands-Free AG Audio',
+    'Headphones (Redmi Buds 4 Stereo)'
+  ]);
+
+  assert.deepEqual(
+    findBluetoothAudioDevices('AudioEndpoint||Speakers (Realtek(R) Audio)\nAudioEndpoint||Intel(R) Display Audio'),
+    []
+  );
+
+  const mainJs = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(mainJs, /detectBluetoothAudioDevices/);
+  assert.match(mainJs, /bluetoothAudioDevices/);
+});
+
+const {
+  sanitizeTtsText,
+  isValidWavBuffer,
+  isValidMp3Buffer,
+  getOnlineTtsUrls,
+  encodePowerShellCommand,
+  buildWindowsTtsPowerShellScript
+} = require('../src/tts-helper');
+
+test('tts helper validates WAV and MP3 audio payloads and rejects corrupt HTML responses', () => {
+  const wav = Buffer.alloc(1024);
+  wav.write('RIFF', 0, 'ascii');
+  wav.write('WAVE', 8, 'ascii');
+  assert.equal(isValidWavBuffer(wav), true);
+  assert.equal(isValidWavBuffer(Buffer.from('<html>error</html>')), false);
+
+  const mp3Id3 = Buffer.concat([Buffer.from('ID3\x03\x00'), Buffer.alloc(600)]);
+  assert.equal(isValidMp3Buffer(mp3Id3, 'audio/mpeg'), true);
+  assert.equal(isValidMp3Buffer(mp3Id3, 'text/html; charset=utf-8'), false);
+
+  const mp3Frame = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x00]), Buffer.alloc(500)]);
+  assert.equal(isValidMp3Buffer(mp3Frame, 'audio/mpeg'), true);
+
+  const fakeHtml = Buffer.from('<!DOCTYPE html><html>'.repeat(40));
+  assert.equal(isValidMp3Buffer(fakeHtml, 'text/html'), false);
+  assert.equal(isValidMp3Buffer(fakeHtml, ''), false);
+
+  assert.equal(sanitizeTtsText('Halo\r\n  dunia\t ujian'), 'Halo dunia ujian');
+  assert.equal(getOnlineTtsUrls('Tes suara').length, 2);
+});
+
+test('tts helper generates WinRT OneCore + SAPI5 + COM PowerShell script with single-quoted IAsyncOperation and UTF-16LE encoding', () => {
+  const idScript = buildWindowsTtsPowerShellScript({ preferIndonesianOnly: true, outputToWav: true });
+  assert.match(idScript, /Windows\.Media\.SpeechSynthesis\.SpeechSynthesizer/);
+  assert.match(idScript, /'IAsyncOperation`1'/);
+  assert.match(idScript, /System\.Speech\.Synthesis\.SpeechSynthesizer/);
+  assert.match(idScript, /exit 2/);
+
+  const fbScript = buildWindowsTtsPowerShellScript({ preferIndonesianOnly: false, outputToWav: true });
+  assert.match(fbScript, /SAPI\.SpVoice/);
+  assert.match(fbScript, /SAPI\.SpFileStream/);
+
+  const encoded = encodePowerShellCommand('Write-Output "OK"');
+  assert.equal(Buffer.from(encoded, 'base64').toString('utf16le'), 'Write-Output "OK"');
+
+  const appJs = fs.readFileSync(path.join(__dirname, '../renderer/app.js'), 'utf8');
+  assert.match(appJs, /activeUtterance = utterance/);
+  assert.match(appJs, /window\.speechSynthesis\.resume\(\)/);
+  assert.match(appJs, /forceDirect: true/);
+});
+

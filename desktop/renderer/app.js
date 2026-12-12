@@ -259,6 +259,7 @@
   // --- Male-only TTS warning + Reliable Audio Playback ---
   let cachedSpeechVoices = [];
   let activeAudioPlayer = null;
+  let activeUtterance = null;
   let activeSpeechSeq = 0;
 
   function loadSpeechVoices() {
@@ -282,13 +283,21 @@
       lower.includes('female') ||
       lower.includes('wanita') ||
       lower.includes('perempuan') ||
-      lower.includes('gadis')
+      lower.includes('gadis') ||
+      lower.includes('zira') ||
+      lower.includes('hazel') ||
+      lower.includes('susan')
     ) {
       return false;
     }
     return (
       lower.includes('ardi') ||
       lower.includes('andika') ||
+      lower.includes('david') ||
+      lower.includes('mark') ||
+      lower.includes('george') ||
+      lower.includes('daniel') ||
+      lower.includes('ravi') ||
       lower.includes('male') ||
       lower.includes('pria') ||
       lower.includes('laki') ||
@@ -323,6 +332,15 @@
 
   function playSynthesizedDataUrl(dataUrl, pitchShiftToMale) {
     return new Promise((resolve) => {
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(false), 3000);
+
       try {
         if (activeAudioPlayer) {
           activeAudioPlayer.pause();
@@ -332,19 +350,29 @@
         const audio = new Audio(dataUrl);
         audio.volume = 1.0;
         if (pitchShiftToMale) {
-          if ('preservesPitch' in audio) audio.preservesPitch = false;
-          if ('mozPreservesPitch' in audio) audio.mozPreservesPitch = false;
-          if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = false;
-          audio.playbackRate = 0.87;
+          try {
+            if ('preservesPitch' in audio) audio.preservesPitch = false;
+            if ('mozPreservesPitch' in audio) audio.mozPreservesPitch = false;
+            if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = false;
+            audio.playbackRate = 0.88;
+          } catch (_) {}
         }
         activeAudioPlayer = audio;
         audio.onended = () => {
           if (activeAudioPlayer === audio) activeAudioPlayer = null;
         };
-        audio.onerror = () => resolve(false);
-        audio.play().then(() => resolve(true)).catch(() => resolve(false));
+        audio.onerror = () => {
+          if (activeAudioPlayer === audio) activeAudioPlayer = null;
+          finish(false);
+        };
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise.then(() => finish(true)).catch(() => finish(false));
+        } else {
+          finish(true);
+        }
       } catch (_) {
-        resolve(false);
+        finish(false);
       }
     });
   }
@@ -356,50 +384,72 @@
         return;
       }
       loadSpeechVoices();
-      const idVoices = cachedSpeechVoices.filter(
-        (v) =>
-          v.localService !== false &&
-          (String(v.lang || '').toLowerCase().startsWith('id') ||
-            String(v.lang || '').toLowerCase().startsWith('in'))
-      );
-      if (idVoices.length === 0) {
-        resolve(false);
-        return;
-      }
+      const idVoices = cachedSpeechVoices.filter((v) => {
+        const lang = String(v.lang || '').toLowerCase();
+        return lang.startsWith('id') || lang.startsWith('in');
+      });
+      const fallbackMale = cachedSpeechVoices.find((v) => isMaleVoiceDescriptor(v.name));
+      const fallbackDefault =
+        cachedSpeechVoices.find((v) => v.default) || cachedSpeechVoices[0] || null;
+
       try {
-        window.speechSynthesis.cancel();
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+        }
+        window.speechSynthesis.resume();
+
         setTimeout(() => {
           let settled = false;
           const finish = (ok) => {
             if (settled) return;
             settled = true;
+            clearTimeout(timer);
             resolve(ok);
           };
+
           const utterance = new SpeechSynthesisUtterance(text);
+          activeUtterance = utterance;
           utterance.lang = 'id-ID';
-          utterance.rate = 0.98;
+          utterance.rate = 0.96;
           utterance.volume = 1.0;
 
-          const maleVoice = idVoices.find((v) => isMaleVoiceDescriptor(v.name));
-          if (maleVoice) {
-            utterance.voice = maleVoice;
-            utterance.pitch = 0.94;
+          if (idVoices.length > 0) {
+            const idMale = idVoices.find((v) => isMaleVoiceDescriptor(v.name));
+            if (idMale) {
+              utterance.voice = idMale;
+              utterance.pitch = 0.94;
+            } else {
+              utterance.voice = idVoices[0];
+              utterance.pitch = 0.72;
+            }
+          } else if (fallbackMale) {
+            utterance.voice = fallbackMale;
+            utterance.pitch = 0.92;
+          } else if (fallbackDefault) {
+            utterance.voice = fallbackDefault;
+            utterance.pitch = 0.78;
           } else {
-            utterance.voice = idVoices[0];
-            utterance.pitch = 0.68;
+            utterance.pitch = 0.9;
           }
 
-          const timer = setTimeout(() => finish(false), 650);
-          utterance.onstart = () => {
-            clearTimeout(timer);
+          const timer = setTimeout(() => {
+            activeUtterance = null;
+            finish(false);
+          }, 2500);
+
+          utterance.onstart = () => finish(true);
+          utterance.onend = () => {
+            if (activeUtterance === utterance) activeUtterance = null;
             finish(true);
           };
           utterance.onerror = () => {
-            clearTimeout(timer);
+            if (activeUtterance === utterance) activeUtterance = null;
             finish(false);
           };
+
+          window.speechSynthesis.resume();
           window.speechSynthesis.speak(utterance);
-        }, 80);
+        }, 120);
       } catch (_) {
         resolve(false);
       }
@@ -410,11 +460,16 @@
     const seq = ++activeSpeechSeq;
     playAlertBeep();
 
+    let triedDirect = false;
     try {
-      // 1. Main-process synthesizer: Windows Indonesian SAPI5 -> Online ID Male MP3 -> Windows Male SAPI5 WAV
+      // 1. Main-process synthesizer: WinRT/SAPI5 ID -> Online ID Male MP3 -> Windows Male WAV -> Direct
       const nativeRes = await api.speakNativeTts(text);
       if (seq !== activeSpeechSeq) return { ok: false, engine: 'superseded' };
       if (nativeRes && nativeRes.ok) {
+        if (nativeRes.engine === 'windows-direct') {
+          triedDirect = true;
+          return { ok: true, engine: 'windows-direct' };
+        }
         if (nativeRes.dataUrl) {
           const played = await playSynthesizedDataUrl(
             nativeRes.dataUrl,
@@ -423,15 +478,27 @@
           if (played) {
             return { ok: true, engine: nativeRes.engine };
           }
-        } else if (nativeRes.engine === 'windows-direct') {
-          return { ok: true, engine: 'windows-direct' };
         }
       }
     } catch (_) {}
 
-    // 2. Fallback to local Chromium Web Speech API if available
+    // 2. Fallback to Chromium Web Speech API (Indonesian voice or any installed Windows voice)
     const webOk = await speakViaWebSpeechLocal(text);
-    return { ok: webOk, engine: webOk ? 'web-speech-local' : 'beep-only' };
+    if (webOk) {
+      return { ok: true, engine: 'web-speech-local' };
+    }
+
+    // 3. Final Windows direct speaker fallback if <audio> playback failed and Web Speech wasn't available
+    if (!triedDirect) {
+      try {
+        const directRes = await api.speakNativeTts(text, { forceDirect: true });
+        if (directRes && directRes.ok) {
+          return { ok: true, engine: 'windows-direct' };
+        }
+      } catch (_) {}
+    }
+
+    return { ok: false, engine: 'beep-only' };
   }
 
   // --- Main App Icon Watermark (matches ic_launcher_alkhairaat / icon.png) ---
@@ -746,11 +813,23 @@
       sys.displayCount > 1
         ? `<span style="color:#ffab91;">Terdeteksi ${sys.displayCount} layar/monitor. Lepas monitor eksternal sebelum ujian.</span>`
         : '<span style="color:#a5f39c;">1 Layar Aktif (Aman)</span>';
+    const blockedProcs = Array.isArray(sys.blockedProcesses) ? sys.blockedProcesses : [];
+    const processWarning =
+      blockedProcs.length > 0
+        ? `<span style="color:#ffab91;">Terdeteksi: ${blockedProcs.join(', ')} (tutup sebelum ujian)</span>`
+        : '<span style="color:#a5f39c;">Bersih (Tidak ada aplikasi remote/mirroring/rekam layar)</span>';
+    const btAudio = Array.isArray(sys.bluetoothAudioDevices) ? sys.bluetoothAudioDevices : [];
+    const btWarning =
+      btAudio.length > 0
+        ? `<span style="color:#ffab91;">Terdeteksi terhubung: ${btAudio.join(', ')} (putuskan Bluetooth sebelum ujian)</span>`
+        : '<span style="color:#a5f39c;">Aman (Tidak ada headset Bluetooth terhubung)</span>';
 
     deviceCheckBody.innerHTML = `
       <p><strong>Koneksi Internet:</strong> ${navigator.onLine ? '✅ Online Siap Ujian' : '❌ Offline'}</p>
       <p><strong>Sistem Operasi:</strong> ${sys.platform} (${sys.arch}) • Build ${sys.release}</p>
       <p><strong>Monitor Terhubung:</strong> ${monitorWarning}</p>
+      <p><strong>Headset / Audio Bluetooth:</strong> ${btWarning}</p>
+      <p><strong>Aplikasi Remote / Rekam Layar:</strong> ${processWarning}</p>
       <p><strong>Anti-Screenshot Desktop:</strong> ${sys.contentProtectionSupported ? '✅ Didukung Windows' : 'Standar'}</p>
       <p><strong>Kunci Password Exit:</strong> ${sec.exitPasswordEnabled ? '✅ Aktif' : '⚠️ Nonaktif'}</p>
     `;

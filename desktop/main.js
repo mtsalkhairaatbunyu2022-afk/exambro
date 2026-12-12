@@ -1,5 +1,5 @@
 const { app, BrowserWindow, Menu, Notification, clipboard, ipcMain, net, screen, session, shell } = require('electron');
-const { spawn } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -12,6 +12,8 @@ const {
   verifyProctorPassword,
   isBlockedNavigationUrl,
   isBlockedExamShortcut,
+  findBlockedDesktopProcesses,
+  findBluetoothAudioDevices,
   getAntiCopyScript,
   getFormExtractorScript
 } = require('./src/exam-security');
@@ -20,6 +22,14 @@ const {
   loadLocalBuildMeta,
   evaluateUpdateResponse
 } = require('./src/updater');
+const {
+  sanitizeTtsText,
+  isValidWavBuffer,
+  isValidMp3Buffer,
+  getOnlineTtsUrls,
+  encodePowerShellCommand,
+  buildWindowsTtsPowerShellScript
+} = require('./src/tts-helper');
 
 // Ensure Web Speech API & Web Audio alerts work during focus-loss violations without user click
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -29,9 +39,62 @@ if (process.platform === 'win32') {
 
 let mainWindow = null;
 let clipboardSweepTimer = null;
+let examWatchdogTimer = null;
+let isWatchdogRunning = false;
 let activeTtsProcess = null;
 let cachedWindowsIdVoiceAvailable = null;
 const ttsAudioCache = new Map();
+
+function detectSuspiciousDesktopProcesses() {
+  if (process.platform !== 'win32') {
+    return Promise.resolve([]);
+  }
+  return new Promise((resolve) => {
+    try {
+      execFile(
+        'tasklist',
+        ['/FO', 'CSV', '/NH'],
+        { timeout: 1500, windowsHide: true, maxBuffer: 1024 * 1024 },
+        (err, stdout) => {
+          if (err || !stdout) {
+            resolve([]);
+            return;
+          }
+          resolve(findBlockedDesktopProcesses(stdout));
+        }
+      );
+    } catch (_) {
+      resolve([]);
+    }
+  });
+}
+
+function detectBluetoothAudioDevices() {
+  if (process.platform !== 'win32') {
+    return Promise.resolve([]);
+  }
+  return new Promise((resolve) => {
+    try {
+      const psExe = fs.existsSync(getPowershellExePath()) ? getPowershellExePath() : 'powershell.exe';
+      const psCmd =
+        "Get-PnpDevice -Class AudioEndpoint,Bluetooth,MEDIA -Status OK -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Class)|$($_.Service)|$($_.FriendlyName)\" }";
+      execFile(
+        psExe,
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', psCmd],
+        { timeout: 4500, windowsHide: true, maxBuffer: 1024 * 1024 },
+        (err, stdout) => {
+          if (err || !stdout) {
+            resolve([]);
+            return;
+          }
+          resolve(findBluetoothAudioDevices(stdout));
+        }
+      );
+    } catch (_) {
+      resolve([]);
+    }
+  });
+}
 
 const examState = {
   active: false,
@@ -120,10 +183,46 @@ function applyKioskLock(enabled) {
         }
       }, 2000);
     }
+    if (!examWatchdogTimer) {
+      examWatchdogTimer = setInterval(async () => {
+        if (!examState.active || isWatchdogRunning) return;
+        isWatchdogRunning = true;
+        try {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.setAlwaysOnTop(true, 'screen-saver');
+            mainWindow.moveTop();
+            if (!mainWindow.isFocused()) {
+              triggerViolation('Jendela lain atau tombol melayang mengambil fokus layar ujian!');
+            }
+          }
+          const displays = screen.getAllDisplays();
+          if (displays.length > 1) {
+            triggerViolation(`Terdeteksi ${displays.length} monitor / proyeksi layar aktif saat ujian!`);
+            return;
+          }
+          const [blockedProcs, btDevices] = await Promise.all([
+            detectSuspiciousDesktopProcesses(),
+            detectBluetoothAudioDevices()
+          ]);
+          if (examState.active && blockedProcs.length > 0) {
+            triggerViolation(`Terdeteksi aplikasi terlarang aktif: ${blockedProcs.join(', ')}`);
+          } else if (examState.active && btDevices.length > 0) {
+            triggerViolation(`Terdeteksi Headset / Audio Bluetooth terhubung (${btDevices.join(', ')})! Matikan Bluetooth agar suara peringatan terdengar.`);
+          }
+        } catch (_) {
+        } finally {
+          isWatchdogRunning = false;
+        }
+      }, 5000);
+    }
   } else {
     if (clipboardSweepTimer) {
       clearInterval(clipboardSweepTimer);
       clipboardSweepTimer = null;
+    }
+    if (examWatchdogTimer) {
+      clearInterval(examWatchdogTimer);
+      examWatchdogTimer = null;
     }
     mainWindow.setAlwaysOnTop(false);
     mainWindow.setKiosk(false);
@@ -230,6 +329,13 @@ function createMainWindow() {
     if (examState.active) {
       event.preventDefault();
       triggerViolation('Mencoba meminimalkan jendela ujian');
+    }
+  });
+
+  mainWindow.on('hide', () => {
+    if (examState.active) {
+      mainWindow.show();
+      triggerViolation('Mencoba menyembunyikan jendela ujian');
     }
   });
 
@@ -380,6 +486,31 @@ ipcMain.handle('exam:start', async (_, rawUrl) => {
     return { ok: false, error: checked.error };
   }
 
+  const displays = screen.getAllDisplays();
+  if (displays.length > 1) {
+    return {
+      ok: false,
+      error: `Terdeteksi ${displays.length} monitor aktif. Lepas monitor eksternal atau matikan mode Duplicate/Extend sebelum memulai ujian.`
+    };
+  }
+
+  const [blockedProcs, btDevices] = await Promise.all([
+    detectSuspiciousDesktopProcesses(),
+    detectBluetoothAudioDevices()
+  ]);
+  if (blockedProcs.length > 0) {
+    return {
+      ok: false,
+      error: `Tutup aplikasi berikut sebelum memulai ujian: ${blockedProcs.join(', ')}.`
+    };
+  }
+  if (btDevices.length > 0) {
+    return {
+      ok: false,
+      error: `Terdeteksi Headset / Audio Bluetooth terhubung (${btDevices.join(', ')}). Putuskan koneksi Bluetooth sebelum memulai ujian agar suara peringatan pengawas tetap terdengar.`
+    };
+  }
+
   examState.active = true;
   examState.url = checked.url;
   examState.hasRenderedExamForm = false;
@@ -465,12 +596,18 @@ ipcMain.handle('clipboard:clear', async () => {
 });
 
 ipcMain.handle('system:check-info', async () => {
-  const displays = screen.getAllDisplays();
+  const [displays, blockedProcesses, bluetoothAudioDevices] = await Promise.all([
+    Promise.resolve(screen.getAllDisplays()),
+    detectSuspiciousDesktopProcesses(),
+    detectBluetoothAudioDevices()
+  ]);
   return {
     platform: process.platform,
     arch: process.arch,
     release: os.release(),
     displayCount: displays.length,
+    blockedProcesses,
+    bluetoothAudioDevices,
     kioskSupported: true,
     contentProtectionSupported: process.platform === 'win32' || process.platform === 'darwin'
   };
@@ -483,29 +620,34 @@ function getPowershellExePath() {
 
 function runWindowsSpeechSynth(text, wavPath, preferIndonesianOnly) {
   return new Promise((resolve) => {
-    try {
-      const psScript = [
-        'Add-Type -AssemblyName System.Speech;',
-        '$s = New-Object System.Speech.Synthesis.SpeechSynthesizer;',
-        '$voices = $s.GetInstalledVoices() | Where-Object { $_.Enabled };',
-        "$idMale = $voices | Where-Object { ($_.VoiceInfo.Culture.Name -like 'id*' -or $_.VoiceInfo.Culture.Name -like 'in*') -and $_.VoiceInfo.Gender -eq 'Male' } | Select-Object -First 1;",
-        "$idAny = $voices | Where-Object { $_.VoiceInfo.Culture.Name -like 'id*' -or $_.VoiceInfo.Culture.Name -like 'in*' } | Select-Object -First 1;",
-        "$anyMale = $voices | Where-Object { $_.VoiceInfo.Gender -eq 'Male' } | Select-Object -First 1;",
-        preferIndonesianOnly
-          ? '$chosen = if ($idMale) { $idMale } else { $idAny }; if (-not $chosen) { exit 2; }'
-          : '$chosen = if ($idMale) { $idMale } elseif ($idAny) { $idAny } else { $anyMale };',
-        'if ($chosen) { $s.SelectVoice($chosen.VoiceInfo.Name); }',
-        '$s.Rate = 0;',
-        '$s.Volume = 100;',
-        wavPath ? '$s.SetOutputToWaveFile($env:EXAMBRO_TTS_WAV);' : '$s.SetOutputToDefaultAudioDevice();',
-        '$s.Speak($env:EXAMBRO_TTS_TEXT);',
-        '$s.Dispose();'
-      ].join(' ');
+    let settled = false;
+    let timeoutTimer = null;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      resolve(result);
+    };
 
+    try {
+      const psScript = buildWindowsTtsPowerShellScript({
+        preferIndonesianOnly: Boolean(preferIndonesianOnly),
+        outputToWav: Boolean(wavPath)
+      });
+      const encodedCmd = encodePowerShellCommand(psScript);
       const psExe = fs.existsSync(getPowershellExePath()) ? getPowershellExePath() : 'powershell.exe';
       const child = spawn(
         psExe,
-        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', psScript],
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-WindowStyle',
+          'Hidden',
+          '-EncodedCommand',
+          encodedCmd
+        ],
         {
           env: {
             ...process.env,
@@ -513,20 +655,45 @@ function runWindowsSpeechSynth(text, wavPath, preferIndonesianOnly) {
             EXAMBRO_TTS_WAV: wavPath || ''
           },
           windowsHide: true,
-          stdio: 'ignore'
+          stdio: ['ignore', 'pipe', 'ignore']
         }
       );
+
+      let stdoutText = '';
+      if (child.stdout) {
+        child.stdout.on('data', (chunk) => {
+          if (stdoutText.length < 256) {
+            stdoutText += chunk.toString('utf8');
+          }
+        });
+      }
+
+      const maxWaitMs = wavPath ? 6500 : 10000;
+      timeoutTimer = setTimeout(() => {
+        try {
+          child.kill();
+        } catch (_) {}
+        if (activeTtsProcess === child) activeTtsProcess = null;
+        finish({ ok: false, code: -1, timedOut: true, isMale: false });
+      }, maxWaitMs);
+
       activeTtsProcess = child;
       child.on('error', () => {
         if (activeTtsProcess === child) activeTtsProcess = null;
-        resolve({ ok: false });
+        finish({ ok: false, code: -1, isMale: false });
       });
       child.on('exit', (code) => {
         if (activeTtsProcess === child) activeTtsProcess = null;
-        resolve({ ok: code === 0 });
+        const marker = stdoutText.trim();
+        finish({
+          ok: code === 0,
+          code,
+          marker,
+          isMale: marker.includes(':MALE')
+        });
       });
     } catch (_) {
-      resolve({ ok: false });
+      finish({ ok: false, code: -1, isMale: false });
     }
   });
 }
@@ -542,39 +709,39 @@ function cacheTtsAudio(key, payload) {
 
 async function fetchOnlineIndonesianTts(text) {
   if (!net.isOnline()) return null;
-  try {
-    const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=id&client=tw-ob&q=${encodeURIComponent(text)}`;
+  const urls = getOnlineTtsUrls(text);
+  for (const ttsUrl of urls) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1600);
-    const res = await net.fetch(ttsUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-      },
-      signal: controller.signal
-    });
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    const arrayBuf = await res.arrayBuffer();
-    const buf = Buffer.from(arrayBuf);
-    if (buf.length < 400) return null;
-    return `data:audio/mpeg;base64,${buf.toString('base64')}`;
-  } catch (_) {
-    return null;
+    const timer = setTimeout(() => controller.abort(), 3200);
+    try {
+      const res = await net.fetch(ttsUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          Referer: 'https://translate.google.com/'
+        },
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const contentType = res.headers.get('content-type') || '';
+      const arrayBuf = await res.arrayBuffer();
+      const buf = Buffer.from(arrayBuf);
+      if (!isValidMp3Buffer(buf, contentType)) continue;
+      return `data:audio/mpeg;base64,${buf.toString('base64')}`;
+    } catch (_) {
+      clearTimeout(timer);
+    }
   }
+  return null;
 }
 
-ipcMain.handle('tts:speak-native', async (_, rawText) => {
-  const cleanText = String(rawText || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 220);
+ipcMain.handle('tts:speak-native', async (_, rawText, options = {}) => {
+  const cleanText = sanitizeTtsText(rawText);
   if (!cleanText) return { ok: false };
 
   try {
     shell.beep();
   } catch (_) {}
-
-  const cached = ttsAudioCache.get(cleanText);
-  if (cached) {
-    return cached;
-  }
 
   if (activeTtsProcess) {
     try {
@@ -583,22 +750,33 @@ ipcMain.handle('tts:speak-native', async (_, rawText) => {
     activeTtsProcess = null;
   }
 
+  const forceDirect = Boolean(options && options.forceDirect);
+  if (forceDirect && process.platform === 'win32') {
+    const directOnlyRes = await runWindowsSpeechSynth(cleanText, null, false);
+    return { ok: directOnlyRes.ok, engine: 'windows-direct' };
+  }
+
+  const cached = ttsAudioCache.get(cleanText);
+  if (cached) {
+    return cached;
+  }
+
   const onlineNow = net.isOnline();
 
-  // 1. Try local Windows Indonesian SAPI5 voice when likely available (skip redundant spawn if offline or known missing)
-  if (process.platform === 'win32' && onlineNow && cachedWindowsIdVoiceAvailable !== false) {
+  // 1. Try local Windows Indonesian voice (WinRT OneCore + SAPI5) both offline & online
+  if (process.platform === 'win32' && cachedWindowsIdVoiceAvailable !== false) {
     const wavIdPath = path.join(os.tmpdir(), `exambro-tts-id-${Date.now()}.wav`);
     const idRes = await runWindowsSpeechSynth(cleanText, wavIdPath, true);
     if (idRes.ok && fs.existsSync(wavIdPath)) {
-      cachedWindowsIdVoiceAvailable = true;
       try {
         const wavBuf = fs.readFileSync(wavIdPath);
         fs.unlinkSync(wavIdPath);
-        if (wavBuf.length > 500) {
+        if (isValidWavBuffer(wavBuf)) {
+          cachedWindowsIdVoiceAvailable = true;
           const payload = {
             ok: true,
             engine: 'windows-sapi-id',
-            pitchShiftToMale: true,
+            pitchShiftToMale: !idRes.isMale,
             dataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}`
           };
           cacheTtsAudio(cleanText, payload);
@@ -606,12 +784,14 @@ ipcMain.handle('tts:speak-native', async (_, rawText) => {
         }
       } catch (_) {}
     } else {
-      cachedWindowsIdVoiceAvailable = false;
+      if (idRes.code === 2) {
+        cachedWindowsIdVoiceAvailable = false;
+      }
       try { if (fs.existsSync(wavIdPath)) fs.unlinkSync(wavIdPath); } catch (_) {}
     }
   }
 
-  // 2. Try online Indonesian TTS MP3 only if online (1.6s tight timeout so slow network never stalls warning)
+  // 2. Try online Indonesian TTS MP3 (validated content-type & MP3 magic bytes)
   if (onlineNow) {
     const onlineDataUrl = await fetchOnlineIndonesianTts(cleanText);
     if (onlineDataUrl) {
@@ -626,7 +806,7 @@ ipcMain.handle('tts:speak-native', async (_, rawText) => {
     }
   }
 
-  // 3. Offline Windows SAPI5 Male WAV fallback (single spawn tries Indonesian first then Male fallback)
+  // 3. Offline Windows OneCore / SAPI5 / COM WAV fallback (any available voice, male preferred)
   if (process.platform === 'win32') {
     const wavFallbackPath = path.join(os.tmpdir(), `exambro-tts-fb-${Date.now()}.wav`);
     const fbRes = await runWindowsSpeechSynth(cleanText, wavFallbackPath, false);
@@ -634,11 +814,11 @@ ipcMain.handle('tts:speak-native', async (_, rawText) => {
       try {
         const wavBuf = fs.readFileSync(wavFallbackPath);
         fs.unlinkSync(wavFallbackPath);
-        if (wavBuf.length > 500) {
+        if (isValidWavBuffer(wavBuf)) {
           const payload = {
             ok: true,
             engine: 'windows-sapi-male',
-            pitchShiftToMale: false,
+            pitchShiftToMale: !fbRes.isMale,
             dataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}`
           };
           cacheTtsAudio(cleanText, payload);
@@ -811,7 +991,21 @@ app.whenReady().then(() => {
   try {
     const examSession = session.fromPartition('persist:exam');
     examSession.setSpellCheckerEnabled(false);
+    examSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+      callback(false);
+    });
   } catch (_) {}
+
+  const handleDisplayMutation = () => {
+    if (!examState.active) return;
+    const displays = screen.getAllDisplays();
+    if (displays.length > 1) {
+      triggerViolation(`Terdeteksi ${displays.length} monitor / proyeksi layar aktif saat ujian!`);
+    }
+  };
+  screen.on('display-added', handleDisplayMutation);
+  screen.on('display-metrics-changed', handleDisplayMutation);
+
   createMainWindow();
 
   app.on('activate', () => {

@@ -144,22 +144,122 @@ function isBlockedExamShortcut(input) {
   const alt = Boolean(input?.alt);
   const shift = Boolean(input?.shift);
 
-  if (key === 'f12' || key === 'f11' || key === 'escape' || key === 'printscreen' || code === 'printscreen') {
+  if (key === 'f12' || key === 'f11' || key === 'f5' || key === 'escape' || key === 'printscreen' || code === 'printscreen') {
     return true;
   }
   if (meta) {
     return true;
   }
-  if (alt && (key === 'f4' || key === 'tab' || key === 'escape')) {
+  if (alt && (key === 'f4' || key === 'tab' || key === 'escape' || key === ' ' || key === 'enter')) {
     return true;
   }
-  if (ctrl && (key === 'c' || key === 'x' || key === 'v' || key === 'a' || key === 'p' || key === 's' || key === 'u' || key === 'w' || key === 't' || key === 'n')) {
+  if (ctrl && alt && key === 't') {
     return true;
   }
-  if (ctrl && shift && (key === 'i' || key === 'j' || key === 'c' || key === 'k')) {
+  if (ctrl && (key === 'c' || key === 'x' || key === 'v' || key === 'a' || key === 'p' || key === 's' || key === 'u' || key === 'w' || key === 't' || key === 'n' || key === 'r')) {
+    return true;
+  }
+  if (ctrl && shift && (key === 'i' || key === 'j' || key === 'c' || key === 'k' || key === 'escape' || key === 'r')) {
     return true;
   }
   return false;
+}
+
+const BLOCKED_DESKTOP_PROCESS_MAP = {
+  // Remote Desktop & Mirroring
+  'anydesk.exe': 'AnyDesk (Remote Desktop)',
+  'teamviewer.exe': 'TeamViewer (Remote Desktop)',
+  'rustdesk.exe': 'RustDesk (Remote Desktop)',
+  'ultraviewer_desktop.exe': 'UltraViewer (Remote Desktop)',
+  'parsec.exe': 'Parsec (Remote Desktop)',
+  'scrcpy.exe': 'scrcpy (Mirroring HP)',
+  'vysor.exe': 'Vysor (Mirroring HP)',
+  'apowermirror.exe': 'ApowerMirror (Mirroring)',
+  'letsview.exe': 'LetsView (Mirroring)',
+  // Screen Capture & Snipping
+  'obs64.exe': 'OBS Studio (Rekam Layar)',
+  'obs32.exe': 'OBS Studio (Rekam Layar)',
+  'bdcam.exe': 'Bandicam (Rekam Layar)',
+  'sharex.exe': 'ShareX (Tangkap Layar)',
+  'snippingtool.exe': 'Snipping Tool (Tangkap Layar)',
+  'screenclippinghost.exe': 'Windows Screen Snip',
+  'lightshot.exe': 'Lightshot (Tangkap Layar)',
+  'greenshot.exe': 'Greenshot (Tangkap Layar)',
+  // Floating Overlays, Always-on-Top Pins & Game Bar
+  'powertoys.alwaysontop.exe': 'PowerToys Always on Top (Overlay)',
+  'deskpins.exe': 'DeskPins (Jendela Melayang)',
+  'turbotop.exe': 'TurboTop (Jendela Melayang)',
+  'ontopreplica.exe': 'OnTopReplica (Jendela Melayang)',
+  'pureref.exe': 'PureRef (Catatan Melayang)',
+  'stickynotes.exe': 'Sticky Notes (Catatan Melayang)',
+  'microsoft.notes.exe': 'Sticky Notes (Catatan Melayang)',
+  'gamebar.exe': 'Xbox Game Bar (Overlay)',
+  // AI Assistants & Messaging Overlays
+  'chatgpt.exe': 'ChatGPT Desktop (AI)',
+  'claude.exe': 'Claude Desktop (AI)',
+  'copilot.exe': 'Microsoft Copilot (AI)',
+  'whatsapp.exe': 'WhatsApp Desktop',
+  'telegram.exe': 'Telegram Desktop',
+  'discord.exe': 'Discord (Overlay / Chat)'
+};
+
+function findBlockedDesktopProcesses(tasklistCsvOutput) {
+  const raw = String(tasklistCsvOutput || '');
+  if (!raw.trim()) return [];
+
+  const detected = new Set();
+  const lines = raw.split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const match = trimmed.match(/^"([^"]+)"/);
+    const imageName = (match ? match[1] : trimmed.split(',')[0].replace(/"/g, '')).trim().toLowerCase();
+    if (BLOCKED_DESKTOP_PROCESS_MAP[imageName]) {
+      detected.add(BLOCKED_DESKTOP_PROCESS_MAP[imageName]);
+    }
+  }
+  return Array.from(detected);
+}
+
+const BLUETOOTH_AUDIO_SERVICES = new Set(['btha2dp', 'bthhfenum', 'bthhfaud', 'bthavrcptg']);
+
+function findBluetoothAudioDevices(pnpOutput) {
+  const raw = String(pnpOutput || '');
+  if (!raw.trim()) return [];
+
+  const detected = new Set();
+  const lines = raw.split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split('|');
+    const devClass = String(parts[0] || '').trim().toLowerCase();
+    const service = String(parts[1] || '').trim().toLowerCase();
+    const friendlyName = String(parts.slice(2).join('|') || '').trim();
+    const lowerName = friendlyName.toLowerCase();
+
+    if (BLUETOOTH_AUDIO_SERVICES.has(service)) {
+      detected.add(friendlyName || 'Perangkat Audio Bluetooth');
+      continue;
+    }
+
+    if (
+      devClass === 'audioendpoint' &&
+      (lowerName.includes('bluetooth') ||
+        lowerName.includes('hands-free') ||
+        lowerName.includes('ag audio') ||
+        lowerName.includes('a2dp') ||
+        lowerName.includes('avrcp') ||
+        lowerName.includes('airpods') ||
+        lowerName.includes('galaxy buds') ||
+        lowerName.includes('redmi buds') ||
+        lowerName.includes('earbuds') ||
+        lowerName.includes('tws'))
+    ) {
+      detected.add(friendlyName || 'Headset Bluetooth');
+    }
+  }
+  return Array.from(detected);
 }
 
 const ANTI_COPY_CSS = [
@@ -846,6 +946,8 @@ module.exports = {
   updateExitPassword,
   isBlockedNavigationUrl,
   isBlockedExamShortcut,
+  findBlockedDesktopProcesses,
+  findBluetoothAudioDevices,
   getAntiCopyScript,
   getFormExtractorScript
 };
