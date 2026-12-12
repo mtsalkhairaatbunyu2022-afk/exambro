@@ -233,6 +233,12 @@
     } catch (_) {}
   }
 
+  window.addEventListener('DOMContentLoaded', () => {
+    setTimeout(() => {
+      speakMaleWarning('SELAMAT DATANG');
+    }, 600);
+  });
+
   // --- Network badge & security badge ---
   function refreshOnlineBadge() {
     if (navigator.onLine) {
