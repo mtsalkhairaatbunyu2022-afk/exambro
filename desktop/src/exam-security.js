@@ -140,17 +140,13 @@ function isBlockedExamShortcut(input) {
   const key = String(input?.key || '').toLowerCase();
   const code = String(input?.code || '').toLowerCase();
   const ctrl = Boolean(input?.control);
-  const meta = Boolean(input?.meta);
   const alt = Boolean(input?.alt);
   const shift = Boolean(input?.shift);
 
-  if (key === 'f12' || key === 'f11' || key === 'f5' || key === 'escape' || key === 'printscreen' || code === 'printscreen') {
+  if (key === 'f12' || key === 'f11' || key === 'f5' || key === 'printscreen' || code === 'printscreen') {
     return true;
   }
-  if (meta) {
-    return true;
-  }
-  if (alt && (key === 'f4' || key === 'tab' || key === 'escape' || key === ' ' || key === 'enter')) {
+  if (alt && (key === 'f4' || key === 'tab' || key === ' ' || key === 'enter')) {
     return true;
   }
   if (ctrl && alt && key === 't') {
@@ -254,9 +250,11 @@ function findBluetoothAudioDevices(pnpOutput) {
         lowerName.includes('galaxy buds') ||
         lowerName.includes('redmi buds') ||
         lowerName.includes('earbuds') ||
-        lowerName.includes('tws'))
+        lowerName.includes('tws') ||
+        ((lowerName.includes('headphone') || lowerName.includes('headset') || lowerName.includes('earphone')) &&
+          !lowerName.includes('speaker')))
     ) {
-      detected.add(friendlyName || 'Headset Bluetooth');
+      detected.add(friendlyName || 'Headset / Earphone Terhubung');
     }
   }
   return Array.from(detected);

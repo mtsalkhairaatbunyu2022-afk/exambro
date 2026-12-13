@@ -185,29 +185,13 @@ object AntiCheatEngine {
         }
     }
 
-    // Developer Options & USB Debugging Detection
+    // Developer Options & USB Debugging Detection (Dinonaktifkan sesuai permintaan pengguna)
     fun isDeveloperOptionsEnabled(context: Context): Boolean {
-        return try {
-            Settings.Global.getInt(
-                context.contentResolver,
-                Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
-                0
-            ) != 0
-        } catch (_: Throwable) {
-            false
-        }
+        return false
     }
 
     fun isAdbEnabled(context: Context): Boolean {
-        return try {
-            Settings.Global.getInt(
-                context.contentResolver,
-                Settings.Global.ADB_ENABLED,
-                0
-            ) != 0
-        } catch (_: Throwable) {
-            false
-        }
+        return false
     }
 
     // Emulator Detection (Basic)
@@ -380,7 +364,14 @@ object AntiCheatEngine {
         return false
     }
 
-    fun getConnectedBluetoothAudioDevices(context: Context): List<String> {
+    fun isWiredHeadsetDeviceType(type: Int): Boolean {
+        return type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+            type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+            type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+            type == AudioDeviceInfo.TYPE_USB_DEVICE
+    }
+
+    fun getConnectedAudioDevices(context: Context): List<String> {
         val detected = mutableListOf<String>()
         try {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return emptyList()
@@ -390,19 +381,29 @@ object AntiCheatEngine {
                     val name = device.productName?.toString()?.trim()?.takeIf { it.isNotBlank() }
                         ?: "Headset / Audio Bluetooth"
                     detected.add(name)
+                } else if (isWiredHeadsetDeviceType(device.type)) {
+                    val name = device.productName?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                        ?: "Headset / Jack Audio Kabel"
+                    detected.add(name)
                 }
+            }
+            @Suppress("DEPRECATION")
+            if (am.isWiredHeadsetOn && detected.none { it.contains("Kabel", ignoreCase = true) || it.contains("Jack", ignoreCase = true) }) {
+                detected.add("Colokan Jack Audio / Earphone Kabel")
             }
         } catch (_: Throwable) {
         }
         return detected.distinct()
     }
 
+    fun getConnectedBluetoothAudioDevices(context: Context): List<String> {
+        return getConnectedAudioDevices(context)
+    }
+
     fun scanEnvironment(context: Context, activity: Activity? = null): List<String> {
         val violations = mutableListOf<String>()
         if (isDeviceRooted()) violations.add("Perangkat Root / Magisk Terdeteksi")
         if (isRunningInVirtualSpace(context)) violations.add("Aplikasi Kloner / Ruang Virtual Terdeteksi")
-        if (isDeveloperOptionsEnabled(context)) violations.add("Opsi Pengembang (Developer Options) Aktif")
-        if (isAdbEnabled(context)) violations.add("USB Debugging (ADB) Aktif")
         if (isEmulator()) violations.add("Lingkungan Emulator Terdeteksi")
         val displays = getSuspiciousDisplays(context)
         if (displays.isNotEmpty()) {
@@ -438,9 +439,6 @@ object AntiCheatEngine {
         }
         if (isEmulator()) {
             blockingReasons.add("Aplikasi tidak diizinkan dijalankan melalui Emulator.")
-        }
-        if (isDeveloperOptionsEnabled(context) || isAdbEnabled(context)) {
-            blockingReasons.add("Opsi Pengembang atau USB Debugging masih aktif. Matikan terlebih dahulu di Pengaturan HP.")
         }
         if (displays.isNotEmpty()) {
             blockingReasons.add("Terdeteksi layar tambahan / screen mirroring (${displays.joinToString()}). Matikan Cast / layar eksternal sebelum ujian.")

@@ -154,7 +154,14 @@ class MainActivity : ComponentActivity() {
             val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             try {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    audioManager.clearCommunicationDevice()
+                    val speaker = audioManager.availableCommunicationDevices.firstOrNull {
+                        it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    }
+                    if (speaker != null) {
+                        audioManager.setCommunicationDevice(speaker)
+                    } else {
+                        audioManager.clearCommunicationDevice()
+                    }
                 }
                 @Suppress("DEPRECATION")
                 if (audioManager.isBluetoothScoOn) {
@@ -547,7 +554,7 @@ class MainActivity : ComponentActivity() {
             } else if (AntiCheatEngine.getActiveThirdPartyAccessibilityServices(this).isNotEmpty()) {
                 triggerViolation("Layanan Aksesibilitas / Tombol Melayang pihak ketiga aktif saat ujian!")
             } else if (AntiCheatEngine.getConnectedBluetoothAudioDevices(this).isNotEmpty()) {
-                triggerViolation("Terdeteksi Headset / Audio Bluetooth terhubung saat ujian! Matikan Bluetooth dan lepas headset.")
+                triggerViolation("Terdeteksi Headset / Jack Audio kabel atau Bluetooth terhubung saat ujian! Cabut jack/headset dan matikan Bluetooth.")
             }
         }
     }
@@ -1508,7 +1515,7 @@ fun ActiveExamScreen(url: String, onFinishExam: () -> Unit) {
                 } else if (AntiCheatEngine.getActiveThirdPartyAccessibilityServices(context).isNotEmpty()) {
                     MainActivity.triggerViolation("Layanan Aksesibilitas / Tombol Melayang pihak ketiga aktif saat ujian!")
                 } else if (AntiCheatEngine.getConnectedBluetoothAudioDevices(context).isNotEmpty()) {
-                    MainActivity.triggerViolation("Terdeteksi Headset / Audio Bluetooth terhubung saat ujian! Matikan Bluetooth dan lepas headset.")
+                    MainActivity.triggerViolation("Terdeteksi Headset / Jack Audio kabel atau Bluetooth terhubung saat ujian! Cabut jack/headset dan matikan Bluetooth.")
                 } else if (am != null) {
                     val currentLockState = am.lockTaskModeState
                     if (currentLockState != android.app.ActivityManager.LOCK_TASK_MODE_NONE) {

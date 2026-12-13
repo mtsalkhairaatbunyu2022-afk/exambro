@@ -434,6 +434,28 @@
     </div>
   </div>
 
+  <!-- MODAL: SECURITY BLOCKED (PRE-EXAM GATE) -->
+  <div id="modal-security-block" class="modal-backdrop hidden">
+    <div class="modal-card modal-warning">
+      <div class="modal-header">
+        <h3 id="security-block-title" style="color: #ef4444;">🚫 Akses Ujian Ditolak</h3>
+        <button type="button" class="btn-close-modal" data-close="modal-security-block">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="small-note" style="color: #cbd5e1; margin-bottom: 4px;">
+          Komputer / laptop belum memenuhi standar keamanan ujian. Silakan lakukan langkah perbaikan berikut agar dapat melanjutkan ujian:
+        </p>
+        <div id="security-block-reasons-list" class="security-reasons-container"></div>
+      </div>
+      <div class="modal-footer modal-footer-inline">
+        <button type="button" class="btn btn-secondary" data-close="modal-security-block">Batal</button>
+        <button id="btn-recheck-security" type="button" class="btn btn-primary" style="background: #10b981;">
+          🔄 Periksa Ulang & Lanjutkan
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: APP UPDATE -->
   <div id="modal-update" class="modal-backdrop hidden">
     <div class="modal-card">

@@ -57,6 +57,10 @@
   const modalViolation = document.getElementById('modal-violation');
   const violationTitle = document.getElementById('violation-title');
   const violationReason = document.getElementById('violation-reason');
+  const modalSecurityBlock = document.getElementById('modal-security-block');
+  const securityReasonsList = document.getElementById('security-block-reasons-list');
+  const btnRecheckSecurity = document.getElementById('btn-recheck-security');
+  let pendingExamLaunchUrl = '';
 
   const updateBanner = document.getElementById('update-banner');
   const updateBannerTitle = document.getElementById('update-banner-title');
@@ -582,19 +586,52 @@
   });
 
   // --- Start Exam ---
-  async function launchExam(rawUrl) {
-    if (latestUpdateInfo && latestUpdateInfo.hasUpdate && latestUpdateInfo.forceUpdate) {
-      showUpdateModal(latestUpdateInfo);
-      return;
+  function showSecurityBlockModal(reasons, rawUrl) {
+    pendingExamLaunchUrl = rawUrl;
+    if (modalQr && !modalQr.classList.contains('hidden')) {
+      closeModal(modalQr);
     }
-    urlErrorText.classList.add('hidden');
-    const res = await api.startExam(rawUrl);
-    if (!res.ok) {
-      urlErrorText.textContent = res.error || 'Link ujian tidak valid.';
-      urlErrorText.classList.remove('hidden');
-      return;
+    if (securityReasonsList) {
+      securityReasonsList.innerHTML = reasons
+        .map(
+          (r, idx) => `
+          <div class="security-reason-item">
+            <div class="reason-title">⚠️ ${idx + 1}. ${r.title}</div>
+            <div class="reason-fix">💡 <strong>Langkah Perbaikan:</strong> ${r.fix}</div>
+          </div>
+        `
+        )
+        .join('');
     }
+    openModal(modalSecurityBlock);
+  }
 
+  if (btnRecheckSecurity) {
+    btnRecheckSecurity.addEventListener('click', async () => {
+      btnRecheckSecurity.disabled = true;
+      btnRecheckSecurity.textContent = '⏳ Memeriksa Ulang...';
+      try {
+        const targetUrl = pendingExamLaunchUrl || urlInput.value;
+        const res = await api.startExam(targetUrl);
+        if (res.ok) {
+          closeModal(modalSecurityBlock);
+          launchExamSuccess(res);
+        } else if (res.securityBlocked && Array.isArray(res.reasons) && res.reasons.length > 0) {
+          showSecurityBlockModal(res.reasons, targetUrl);
+          showDashboardFeedback('⚠️ Masih ada aplikasi atau perangkat yang belum diperbaiki.', 'error', 3500);
+        } else {
+          closeModal(modalSecurityBlock);
+          urlErrorText.textContent = res.error || 'Gagal memulai ujian.';
+          urlErrorText.classList.remove('hidden');
+        }
+      } finally {
+        btnRecheckSecurity.disabled = false;
+        btnRecheckSecurity.textContent = '🔄 Periksa Ulang & Lanjutkan';
+      }
+    });
+  }
+
+  function launchExamSuccess(res) {
     hasCapturedFormPassword = false;
     hasFilledFormData = false;
     lastExamUrl = res.url;
@@ -613,6 +650,26 @@
     examView.classList.remove('hidden');
     examWebview.src = res.url;
     requestAnimationFrame(applyWatermarkStyles);
+  }
+
+  async function launchExam(rawUrl) {
+    if (latestUpdateInfo && latestUpdateInfo.hasUpdate && latestUpdateInfo.forceUpdate) {
+      showUpdateModal(latestUpdateInfo);
+      return;
+    }
+    urlErrorText.classList.add('hidden');
+    const res = await api.startExam(rawUrl);
+    if (!res.ok) {
+      if (res.securityBlocked && Array.isArray(res.reasons) && res.reasons.length > 0) {
+        showSecurityBlockModal(res.reasons, rawUrl);
+        return;
+      }
+      urlErrorText.textContent = res.error || 'Link ujian tidak valid.';
+      urlErrorText.classList.remove('hidden');
+      return;
+    }
+
+    launchExamSuccess(res);
   }
 
   urlForm.addEventListener('submit', (e) => {

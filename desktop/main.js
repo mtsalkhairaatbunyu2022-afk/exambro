@@ -485,28 +485,40 @@ ipcMain.handle('exam:start', async (_, rawUrl) => {
     return { ok: false, error: checked.error };
   }
 
+  const blockingReasons = [];
   const displays = screen.getAllDisplays();
   if (displays.length > 1) {
-    return {
-      ok: false,
-      error: `Terdeteksi ${displays.length} monitor aktif. Lepas monitor eksternal atau matikan mode Duplicate/Extend sebelum memulai ujian.`
-    };
+    blockingReasons.push({
+      title: `Terdeteksi ${displays.length} Monitor / Proyektor Aktif`,
+      fix: 'Cabut kabel monitor eksternal atau proyektor tambahan, atau tekan tombol Windows + P lalu pilih opsi "PC screen only".'
+    });
   }
 
   const [blockedProcs, btDevices] = await Promise.all([
     detectSuspiciousDesktopProcesses(),
     detectBluetoothAudioDevices()
   ]);
+
   if (blockedProcs.length > 0) {
-    return {
-      ok: false,
-      error: `Tutup aplikasi berikut sebelum memulai ujian: ${blockedProcs.join(', ')}.`
-    };
+    blockingReasons.push({
+      title: `Aplikasi Terlarang Terdeteksi Aktif: ${blockedProcs.join(', ')}`,
+      fix: 'Tutup aplikasi AI (ChatGPT/Copilot), remote desktop (AnyDesk/TeamViewer/scrcpy), atau perekam layar tersebut dari Taskbar atau Task Manager.'
+    });
   }
+
   if (btDevices.length > 0) {
+    blockingReasons.push({
+      title: `Perangkat Audio / Headset Terhubung (${btDevices.join(', ')})`,
+      fix: 'Putuskan koneksi Bluetooth dan cabut earphone/headset kabel agar suara peringatan pengawas terdengar jelas di ruangan kelas.'
+    });
+  }
+
+  if (blockingReasons.length > 0) {
     return {
       ok: false,
-      error: `Terdeteksi Headset / Audio Bluetooth terhubung (${btDevices.join(', ')}). Putuskan koneksi Bluetooth sebelum memulai ujian agar suara peringatan pengawas tetap terdengar.`
+      securityBlocked: true,
+      reasons: blockingReasons,
+      error: blockingReasons.map((r, i) => `${i + 1}. ${r.title} → Solusi: ${r.fix}`).join('\n')
     };
   }
 

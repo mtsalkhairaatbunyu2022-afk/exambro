@@ -139,12 +139,11 @@ test('isBlockedNavigationUrl prevents escaping Google Form into Google support o
   );
 });
 
-test('isBlockedExamShortcut blocks copy/paste/devtools/escape/printscreen shortcuts', () => {
+test('isBlockedExamShortcut blocks copy/paste/devtools/printscreen shortcuts', () => {
   assert.equal(isBlockedExamShortcut({ key: 'c', control: true }), true);
   assert.equal(isBlockedExamShortcut({ key: 'v', control: true }), true);
   assert.equal(isBlockedExamShortcut({ key: 'F12' }), true);
   assert.equal(isBlockedExamShortcut({ key: 'PrintScreen' }), true);
-  assert.equal(isBlockedExamShortcut({ key: 'Escape' }), true);
   assert.equal(isBlockedExamShortcut({ key: 'a', control: false }), false);
 });
 
@@ -404,4 +403,16 @@ test('updater generates numbered fallback exe paths and safely commits temp file
   }
 });
 
+test('desktop main and renderer implement pre-exam security blocking modal with detailed remedies', () => {
+  const mainJs = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const appJs = fs.readFileSync(path.join(__dirname, '../renderer/app.js'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
 
+  assert.match(mainJs, /securityBlocked:\s*true/);
+  assert.match(mainJs, /Monitor \/ Proyektor/);
+  assert.match(appJs, /showSecurityBlockModal/);
+  assert.match(appJs, /btnRecheckSecurity/);
+  assert.match(indexHtml, /id="modal-security-block"/);
+  assert.match(indexHtml, /id="btn-recheck-security"/);
+  assert.match(indexHtml, /id="security-block-reasons-list"/);
+});
