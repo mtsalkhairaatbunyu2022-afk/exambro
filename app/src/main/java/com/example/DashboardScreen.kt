@@ -234,6 +234,7 @@ fun DashboardScreen(
     var securityBlockReasons by remember { mutableStateOf<List<String>>(emptyList()) }
     var pendingSecurityTargetUrl by remember { mutableStateOf<String?>(null) }
     var isPendingQrLaunch by remember { mutableStateOf(false) }
+    var isPendingInputLinkLaunch by remember { mutableStateOf(false) }
 
     val updateViewModel: AppUpdateViewModel = viewModel()
     val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
@@ -346,7 +347,11 @@ fun DashboardScreen(
         }
     }
 
-    fun verifyPreExamAndProceed(targetUrl: String?, forQrScanner: Boolean) {
+    fun verifyPreExamAndProceed(
+        targetUrl: String?,
+        forQrScanner: Boolean,
+        forInputLink: Boolean = false
+    ) {
         coroutineScope.launch {
             val activity = context as? Activity
             val report = withContext(Dispatchers.IO) {
@@ -362,21 +367,29 @@ fun DashboardScreen(
                 securityBlockReasons = emptyList()
                 pendingSecurityTargetUrl = null
                 isPendingQrLaunch = false
+                isPendingInputLinkLaunch = false
                 if (forQrScanner) {
                     openQrScannerDirectly()
+                } else if (forInputLink) {
+                    showInputLinkDialog = true
                 } else if (!targetUrl.isNullOrBlank()) {
                     onStartExam(targetUrl)
                 }
             } else {
                 pendingSecurityTargetUrl = targetUrl
                 isPendingQrLaunch = forQrScanner
+                isPendingInputLinkLaunch = forInputLink
                 securityBlockReasons = report.blockingReasons
             }
         }
     }
 
     fun launchQrScanner() {
-        verifyPreExamAndProceed(targetUrl = null, forQrScanner = true)
+        verifyPreExamAndProceed(targetUrl = null, forQrScanner = true, forInputLink = false)
+    }
+
+    fun launchInputLink() {
+        verifyPreExamAndProceed(targetUrl = null, forQrScanner = false, forInputLink = true)
     }
 
     LaunchedEffect(Unit) {
@@ -627,7 +640,8 @@ fun DashboardScreen(
                     onClick = {
                         verifyPreExamAndProceed(
                             targetUrl = pendingSecurityTargetUrl,
-                            forQrScanner = isPendingQrLaunch
+                            forQrScanner = isPendingQrLaunch,
+                            forInputLink = isPendingInputLinkLaunch
                         )
                     },
                     modifier = Modifier
@@ -643,6 +657,7 @@ fun DashboardScreen(
                         securityBlockReasons = emptyList()
                         pendingSecurityTargetUrl = null
                         isPendingQrLaunch = false
+                        isPendingInputLinkLaunch = false
                     },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -1104,7 +1119,7 @@ fun DashboardScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("menu_input_link"),
-                            onClick = { showInputLinkDialog = true }
+                            onClick = { launchInputLink() }
                         )
                         DashboardMenuTile(
                             title = "Cek Status\nKoneksi / HP",
@@ -1158,7 +1173,7 @@ fun DashboardScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("menu_input_link"),
-                                onClick = { showInputLinkDialog = true }
+                                onClick = { launchInputLink() }
                             )
                         }
 
