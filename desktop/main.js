@@ -105,6 +105,7 @@ const examState = {
   hasRenderedExamForm: false,
   hasFilledFormData: false,
   capturedFormPassword: '',
+  capturedFormPasswords: new Set(),
   studentName: '',
   violationCount: 0,
   lastViolationAt: 0
@@ -444,6 +445,12 @@ app.on('web-contents-created', (_, contents) => {
 
       if (payload.type === 'formPassword') {
         examState.capturedFormPassword = trimmed;
+        if (!examState.capturedFormPasswords) {
+          examState.capturedFormPasswords = new Set();
+        }
+        if (trimmed.length >= 3) {
+          examState.capturedFormPasswords.add(trimmed);
+        }
         examState.hasFilledFormData = true;
       } else if (payload.type === 'studentName') {
         examState.studentName = trimmed;
@@ -500,6 +507,7 @@ ipcMain.handle('exam:start', async (_, rawUrl) => {
   examState.hasRenderedExamForm = false;
   examState.hasFilledFormData = false;
   examState.capturedFormPassword = '';
+  examState.capturedFormPasswords = new Set();
   examState.studentName = '';
   examState.violationCount = 0;
   examState.lastViolationAt = 0;
@@ -513,6 +521,7 @@ ipcMain.handle('exam:verify-exit', async (_, passwordInput) => {
   const allowed = verifyExamExitInput({
     input: passwordInput,
     capturedFormPassword: examState.capturedFormPassword,
+    capturedFormPasswords: Array.from(examState.capturedFormPasswords || []),
     isExitPasswordEnabled: cfg.exitPasswordEnabled,
     hasFilledFormData: examState.hasFilledFormData,
     savedHash: cfg.exitPasswordHash
@@ -529,6 +538,9 @@ ipcMain.handle('exam:verify-exit', async (_, passwordInput) => {
   examState.hasRenderedExamForm = false;
   examState.hasFilledFormData = false;
   examState.capturedFormPassword = '';
+  if (examState.capturedFormPasswords) {
+    examState.capturedFormPasswords.clear();
+  }
   examState.studentName = '';
   applyKioskLock(false);
 

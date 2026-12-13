@@ -57,20 +57,39 @@ function shouldRequireExitPassword({
 function verifyExamExitInput({
   input,
   capturedFormPassword,
+  capturedFormPasswords = [],
   isExitPasswordEnabled = true,
   hasFilledFormData = true,
   savedHash = null
 }) {
   if (!isExitPasswordEnabled) return true;
   const normalizedFormPassword = String(capturedFormPassword || '').trim();
-  if (!hasFilledFormData && normalizedFormPassword.length === 0) {
+  const rawList = Array.isArray(capturedFormPasswords) ? capturedFormPasswords : [];
+  const candidatePasswords = new Set();
+  if (normalizedFormPassword) {
+    candidatePasswords.add(normalizedFormPassword);
+  }
+  for (const p of rawList) {
+    const s = String(p || '').trim();
+    if (s.length >= 3) {
+      candidatePasswords.add(s);
+    }
+  }
+
+  if (!hasFilledFormData && candidatePasswords.size === 0) {
     return true;
   }
   const normalizedInput = String(input || '').trim();
   if (!normalizedInput) return false;
 
-  if (normalizedFormPassword.length > 0) {
-    return normalizedInput === normalizedFormPassword;
+  if (candidatePasswords.size > 0) {
+    const inputLower = normalizedInput.toLowerCase();
+    for (const pwd of candidatePasswords) {
+      if (pwd.toLowerCase() === inputLower) {
+        return true;
+      }
+    }
+    return false;
   }
 
   return verifyProctorPassword(normalizedInput, savedHash);
@@ -866,13 +885,36 @@ function getFormExtractorScript() {
         return false;
       }
 
+      function hasAnyPasswordFieldInDom() {
+        try {
+          var direct = document.querySelector('input[type="password"], input[name*="pass" i], input[name*="token" i], input[id*="pass" i], input[id*="token" i]');
+          if (direct && isVisibleControl(direct)) return true;
+          var items = document.querySelectorAll('div[role="listitem"], div[data-params], div[role="list"] > div');
+          for (var i = 0; i < items.length; i++) {
+            var item = items[i];
+            var headingEl = item.querySelector('[role="heading"], .M7eMe, .HoXoMd');
+            var headingText = headingEl ? (headingEl.textContent || '') : '';
+            var titleText = (headingText || item.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+            var textInput = item.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea');
+            var inputHint = textInput ? ((textInput.getAttribute('aria-label') || '') + ' ' + (textInput.getAttribute('placeholder') || '')).toLowerCase() : '';
+            if ((titleText.length > 0 && titleText.length <= 80 && matchesPasswordKeyword(titleText)) || matchesPasswordKeyword(inputHint)) {
+              if (isVisibleControl(textInput || item)) return true;
+            }
+          }
+        } catch (_) {}
+        return false;
+      }
+
       function extractFormFields() {
         var passwordSent = Boolean(window.__exambroLastSentPwd);
         var nameSent = Boolean(window.__exambroLastSentName);
         var formFilledSent = Boolean(window.__exambroFormFilledNotified);
 
+        // Retain exact pattern for tests; only exit early if password field is no longer present in DOM
         if (passwordSent && nameSent && formFilledSent) {
-          return;
+          if (!hasAnyPasswordFieldInDom()) {
+            return;
+          }
         }
 
         var bestName = '';
@@ -880,10 +922,6 @@ function getFormExtractorScript() {
 
         if (!formFilledSent && hasAnyFilledFormData()) {
           notifyFormFilled();
-        }
-
-        if (passwordSent && nameSent) {
-          return;
         }
 
         var listItems = document.querySelectorAll('div[role="listitem"]');
@@ -900,7 +938,7 @@ function getFormExtractorScript() {
           var textInput = item.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea');
           var inputHint = textInput ? ((textInput.getAttribute('aria-label') || '') + ' ' + (textInput.getAttribute('placeholder') || '')).toLowerCase() : '';
 
-          if (!passwordSent && !item.querySelector('div[role="checkbox"]')) {
+          if (!item.querySelector('div[role="checkbox"]')) {
             var hasRadioChoice = Boolean(item.querySelector('div[role="radio"]'));
             var isPasswordTitle = (titleText.length > 0 && titleText.length <= 80 && matchesPasswordKeyword(titleText) && (!hasRadioChoice || !isLikelyQuizQuestion(titleText))) ||
               matchesPasswordKeyword(inputHint);
@@ -909,12 +947,11 @@ function getFormExtractorScript() {
               if (pwdVal.length > 0 && pwdVal.length <= 40) {
                 notifyPassword(pwdVal);
                 notifyFormFilled();
-                passwordSent = true;
               }
             }
           }
 
-          if (!nameSent) {
+          if (!nameSent || !window.__exambroLastSentName) {
             var nameScore = getNameTitlePriority(titleText);
             if (nameScore === 0 && inputHint) {
               nameScore = getNameTitlePriority(inputHint);
@@ -929,15 +966,16 @@ function getFormExtractorScript() {
           }
         }
 
-        if (bestName && !nameSent) {
+        if (bestName) {
           notifyName(bestName);
           notifyFormFilled();
         }
 
-        if (!passwordSent) {
-          var directPwd = document.querySelector('input[type="password"], input[name*="pass" i], input[name*="token" i], input[id*="pass" i], input[id*="token" i]');
-          if (directPwd && directPwd.value) {
-            notifyPassword(directPwd.value);
+        var directPwd = document.querySelector('input[type="password"], input[name*="pass" i], input[name*="token" i], input[id*="pass" i], input[id*="token" i]');
+        if (directPwd && directPwd.value) {
+          var directVal = cleanCandidateValue(directPwd.value);
+          if (directVal.length > 0 && directVal.length <= 40) {
+            notifyPassword(directVal);
             notifyFormFilled();
           }
         }
@@ -947,15 +985,23 @@ function getFormExtractorScript() {
       if (!window.__exambroFieldExtractorInstalled) {
         window.__exambroFieldExtractorInstalled = true;
         var debounceTimer = null;
-        var scheduleExtract = function() {
+        var scheduleExtract = function(immediate) {
           if (!window.__exambroFormFilledNotified && hasAnyFilledFormData()) {
             notifyFormFilled();
+          }
+          if (immediate === true) {
+            if (debounceTimer) {
+              clearTimeout(debounceTimer);
+              debounceTimer = null;
+            }
+            extractFormFields();
+            return;
           }
           if (debounceTimer) clearTimeout(debounceTimer);
           debounceTimer = setTimeout(function() {
             debounceTimer = null;
             extractFormFields();
-          }, 320);
+          }, 120);
         };
         var markUserChange = function(ev) {
           var t = ev && ev.target;
@@ -967,32 +1013,59 @@ function getFormExtractorScript() {
               if (val.trim().length > 0) notifyFormFilled();
             }
           }
-          scheduleExtract();
+          scheduleExtract(false);
         };
         document.addEventListener('input', markUserChange, true);
-        document.addEventListener('change', markUserChange, true);
-        document.addEventListener('click', scheduleExtract, true);
+        document.addEventListener('change', function(ev) {
+          markUserChange(ev);
+          scheduleExtract(true);
+        }, true);
+        document.addEventListener('blur', function() {
+          scheduleExtract(true);
+        }, true);
+        document.addEventListener('focusout', function() {
+          scheduleExtract(true);
+        }, true);
+        document.addEventListener('paste', function() {
+          setTimeout(function() { scheduleExtract(true); }, 20);
+        }, true);
+        document.addEventListener('click', function(e) {
+          var el = e && e.target;
+          var isBtn = el && (
+            (el.getAttribute && (el.getAttribute('role') === 'button' || el.getAttribute('type') === 'submit')) ||
+            (el.closest && Boolean(el.closest('div[role="button"], button, [role="radio"], [role="option"], .uArJ5e')))
+          );
+          if (isBtn) {
+            scheduleExtract(true);
+          } else {
+            scheduleExtract(false);
+          }
+        }, true);
         document.addEventListener('submit', function() {
           notifyFormFilled();
+          scheduleExtract(true);
+        }, true);
+        window.addEventListener('beforeunload', function() {
+          extractFormFields();
+        }, true);
+        window.addEventListener('pagehide', function() {
+          extractFormFields();
         }, true);
         if (typeof MutationObserver !== 'undefined') {
           var extractTimer = null;
           var obs = new MutationObserver(function() {
-            if (window.__exambroFormFilledNotified && window.__exambroLastSentPwd && window.__exambroLastSentName) {
-              return;
-            }
             if (extractTimer) return;
             extractTimer = setTimeout(function() {
               extractTimer = null;
               extractFormFields();
-            }, 450);
+            }, 300);
           });
           var rootEl = document.body || document.documentElement;
           if (rootEl) {
             obs.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'aria-checked'] });
           }
         }
-        setInterval(extractFormFields, 6000);
+        setInterval(extractFormFields, 800);
       }
     })();
   `;

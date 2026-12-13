@@ -416,3 +416,64 @@ test('desktop main and renderer implement pre-exam security blocking modal with 
   assert.match(indexHtml, /id="btn-recheck-security"/);
   assert.match(indexHtml, /id="security-block-reasons-list"/);
 });
+
+test('desktop token extraction supports case-insensitive exit password, historical candidate tokens, and immediate event listeners', () => {
+  // Case-insensitive matching
+  assert.equal(
+    verifyExamExitInput({
+      input: 'bunyu2026',
+      capturedFormPassword: 'BUNYU2026',
+      isExitPasswordEnabled: true,
+      hasFilledFormData: true
+    }),
+    true
+  );
+  assert.equal(
+    verifyExamExitInput({
+      input: '  BUNYU2026  ',
+      capturedFormPassword: 'bunyu2026',
+      isExitPasswordEnabled: true,
+      hasFilledFormData: true
+    }),
+    true
+  );
+  assert.equal(
+    verifyExamExitInput({
+      input: 'vii-1',
+      capturedFormPassword: 'VII-1',
+      isExitPasswordEnabled: true,
+      hasFilledFormData: true
+    }),
+    true
+  );
+
+  // Historical candidate token matching
+  assert.equal(
+    verifyExamExitInput({
+      input: 'tokenlama',
+      capturedFormPassword: 'TOKENBARU',
+      capturedFormPasswords: ['tokenlama', 'TOKENBARU'],
+      isExitPasswordEnabled: true,
+      hasFilledFormData: true
+    }),
+    true
+  );
+
+  // Wrong token rejected
+  assert.equal(
+    verifyExamExitInput({
+      input: 'wrongtoken',
+      capturedFormPassword: 'BUNYU2026',
+      capturedFormPasswords: ['BUNYU2026'],
+      isExitPasswordEnabled: true,
+      hasFilledFormData: true
+    }),
+    false
+  );
+
+  const extractor = getFormExtractorScript();
+  assert.match(extractor, /hasAnyPasswordFieldInDom/);
+  assert.match(extractor, /document\.addEventListener\('blur'/);
+  assert.match(extractor, /document\.addEventListener\('focusout'/);
+  assert.match(extractor, /window\.addEventListener\('beforeunload'/);
+});
