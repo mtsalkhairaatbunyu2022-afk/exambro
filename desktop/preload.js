@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('exambroDesktop', {
   normalizeUrl: (rawUrl) => ipcRenderer.invoke('exam:normalize-url', rawUrl),
   startExam: (url) => ipcRenderer.invoke('exam:start', url),
+  checkPreExamSecurity: () => ipcRenderer.invoke('security:check-pre-exam'),
   verifyAndExitExam: (passwordInput) => ipcRenderer.invoke('exam:verify-exit', passwordInput),
   getSecurityConfig: () => ipcRenderer.invoke('security:get-config'),
   setExitPasswordEnabled: (currentPassword, enabled) =>

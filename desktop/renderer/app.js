@@ -60,7 +60,10 @@
   const modalSecurityBlock = document.getElementById('modal-security-block');
   const securityReasonsList = document.getElementById('security-block-reasons-list');
   const btnRecheckSecurity = document.getElementById('btn-recheck-security');
+  const securityAlertBanner = document.getElementById('security-alert-banner');
+  const btnOpenSecurityModal = document.getElementById('btn-open-security-modal');
   let pendingExamLaunchUrl = '';
+  let lastDetectedReasons = [];
 
   const updateBanner = document.getElementById('update-banner');
   const updateBannerTitle = document.getElementById('update-banner-title');
@@ -241,6 +244,9 @@
     setTimeout(() => {
       speakMaleWarning('SELAMAT DATANG');
     }, 600);
+    setTimeout(() => {
+      runStartupSecurityCheck(true);
+    }, 850);
   });
 
   // --- Network badge & security badge ---
@@ -585,14 +591,31 @@
     });
   });
 
-  // --- Start Exam ---
+  function updateSecurityAlertBanner(reasons) {
+    if (!securityAlertBanner) return;
+    if (Array.isArray(reasons) && reasons.length > 0) {
+      securityAlertBanner.classList.remove('hidden');
+    } else {
+      securityAlertBanner.classList.add('hidden');
+    }
+  }
+
+  if (btnOpenSecurityModal) {
+    btnOpenSecurityModal.addEventListener('click', () => {
+      showSecurityBlockModal(lastDetectedReasons, pendingExamLaunchUrl);
+    });
+  }
+
+  // --- Start Exam & Security Check Gate ---
   function showSecurityBlockModal(reasons, rawUrl) {
-    pendingExamLaunchUrl = rawUrl;
+    pendingExamLaunchUrl = rawUrl || '';
+    lastDetectedReasons = Array.isArray(reasons) ? reasons : [];
+    updateSecurityAlertBanner(lastDetectedReasons);
     if (modalQr && !modalQr.classList.contains('hidden')) {
       closeModal(modalQr);
     }
     if (securityReasonsList) {
-      securityReasonsList.innerHTML = reasons
+      securityReasonsList.innerHTML = lastDetectedReasons
         .map(
           (r, idx) => `
           <div class="security-reason-item">
@@ -606,24 +629,49 @@
     openModal(modalSecurityBlock);
   }
 
+  async function runStartupSecurityCheck(silentIfClean = true) {
+    try {
+      const sec = await api.checkPreExamSecurity();
+      if (sec && sec.securityBlocked && Array.isArray(sec.reasons) && sec.reasons.length > 0) {
+        showSecurityBlockModal(sec.reasons, '');
+        showDashboardFeedback('🚫 Peringatan Keamanan: Terdeteksi aplikasi atau perangkat yang tidak diizinkan!', 'error', 5500);
+        return false;
+      } else {
+        lastDetectedReasons = [];
+        updateSecurityAlertBanner([]);
+        if (!silentIfClean) {
+          showDashboardFeedback('✅ Sistem Aman! Tidak ada aplikasi atau perangkat terlarang terdeteksi.', 'success', 3500);
+        }
+        return true;
+      }
+    } catch (_) {
+      return true;
+    }
+  }
+
   if (btnRecheckSecurity) {
     btnRecheckSecurity.addEventListener('click', async () => {
       btnRecheckSecurity.disabled = true;
-      btnRecheckSecurity.textContent = '⏳ Memeriksa Ulang...';
+      btnRecheckSecurity.textContent = '⏳ Memeriksa Ulang Sistem...';
       try {
-        const targetUrl = pendingExamLaunchUrl || urlInput.value;
-        const res = await api.startExam(targetUrl);
-        if (res.ok) {
-          closeModal(modalSecurityBlock);
-          launchExamSuccess(res);
-        } else if (res.securityBlocked && Array.isArray(res.reasons) && res.reasons.length > 0) {
-          showSecurityBlockModal(res.reasons, targetUrl);
+        const sec = await api.checkPreExamSecurity();
+        if (sec && sec.securityBlocked && Array.isArray(sec.reasons) && sec.reasons.length > 0) {
+          showSecurityBlockModal(sec.reasons, pendingExamLaunchUrl);
           showDashboardFeedback('⚠️ Masih ada aplikasi atau perangkat yang belum diperbaiki.', 'error', 3500);
         } else {
+          lastDetectedReasons = [];
+          updateSecurityAlertBanner([]);
           closeModal(modalSecurityBlock);
-          urlErrorText.textContent = res.error || 'Gagal memulai ujian.';
-          urlErrorText.classList.remove('hidden');
+          showDashboardFeedback('✅ Pemeriksaan ulang berhasil! Sistem bersih & aman untuk ujian.', 'success', 3500);
+
+          if (pendingExamLaunchUrl && pendingExamLaunchUrl.trim()) {
+            const targetUrl = pendingExamLaunchUrl;
+            pendingExamLaunchUrl = '';
+            launchExam(targetUrl);
+          }
         }
+      } catch (err) {
+        showDashboardFeedback('Gagal memeriksa ulang sistem: ' + (err?.message || err), 'error', 3500);
       } finally {
         btnRecheckSecurity.disabled = false;
         btnRecheckSecurity.textContent = '🔄 Periksa Ulang & Lanjutkan';
@@ -658,6 +706,13 @@
       return;
     }
     urlErrorText.classList.add('hidden');
+
+    const sec = await api.checkPreExamSecurity();
+    if (sec && sec.securityBlocked && Array.isArray(sec.reasons) && sec.reasons.length > 0) {
+      showSecurityBlockModal(sec.reasons, rawUrl);
+      return;
+    }
+
     const res = await api.startExam(rawUrl);
     if (!res.ok) {
       if (res.securityBlocked && Array.isArray(res.reasons) && res.reasons.length > 0) {
@@ -669,6 +724,8 @@
       return;
     }
 
+    lastDetectedReasons = [];
+    updateSecurityAlertBanner([]);
     launchExamSuccess(res);
   }
 

@@ -165,14 +165,25 @@ const BLOCKED_DESKTOP_PROCESS_MAP = {
   // Remote Desktop & Mirroring
   'anydesk.exe': 'AnyDesk (Remote Desktop)',
   'teamviewer.exe': 'TeamViewer (Remote Desktop)',
+  'teamviewer_service.exe': 'TeamViewer (Remote Desktop)',
   'rustdesk.exe': 'RustDesk (Remote Desktop)',
   'ultraviewer_desktop.exe': 'UltraViewer (Remote Desktop)',
+  'ultraviewer.exe': 'UltraViewer (Remote Desktop)',
   'parsec.exe': 'Parsec (Remote Desktop)',
   'scrcpy.exe': 'scrcpy (Mirroring HP)',
   'vysor.exe': 'Vysor (Mirroring HP)',
   'apowermirror.exe': 'ApowerMirror (Mirroring)',
   'letsview.exe': 'LetsView (Mirroring)',
-  // Screen Capture & Snipping
+  'airdroid.exe': 'AirDroid (Mirroring HP)',
+  'totalcontrol.exe': 'Total Control (Mirroring HP)',
+  'vncviewer.exe': 'VNC Viewer (Remote Desktop)',
+  'vncserver.exe': 'VNC Server (Remote Desktop)',
+  'tightvnc.exe': 'TightVNC (Remote Desktop)',
+  'tvnserver.exe': 'TightVNC (Remote Desktop)',
+  'radmin.exe': 'Radmin (Remote Desktop)',
+  'splashtop.exe': 'Splashtop (Remote Desktop)',
+  'dwagent.exe': 'DWService Agent (Remote Desktop)',
+  // Screen Capture & Snipping & Recorders
   'obs64.exe': 'OBS Studio (Rekam Layar)',
   'obs32.exe': 'OBS Studio (Rekam Layar)',
   'bdcam.exe': 'Bandicam (Rekam Layar)',
@@ -181,6 +192,12 @@ const BLOCKED_DESKTOP_PROCESS_MAP = {
   'screenclippinghost.exe': 'Windows Screen Snip',
   'lightshot.exe': 'Lightshot (Tangkap Layar)',
   'greenshot.exe': 'Greenshot (Tangkap Layar)',
+  'camtasia.exe': 'Camtasia (Rekam Layar)',
+  'camtasiastudio.exe': 'Camtasia (Rekam Layar)',
+  'snagit32.exe': 'Snagit (Tangkap Layar)',
+  'snagit64.exe': 'Snagit (Tangkap Layar)',
+  'action.exe': 'Action! (Rekam Layar)',
+  'fraps.exe': 'Fraps (Rekam Layar)',
   // Floating Overlays, Always-on-Top Pins & Game Bar
   'powertoys.alwaysontop.exe': 'PowerToys Always on Top (Overlay)',
   'deskpins.exe': 'DeskPins (Jendela Melayang)',
@@ -190,13 +207,23 @@ const BLOCKED_DESKTOP_PROCESS_MAP = {
   'stickynotes.exe': 'Sticky Notes (Catatan Melayang)',
   'microsoft.notes.exe': 'Sticky Notes (Catatan Melayang)',
   'gamebar.exe': 'Xbox Game Bar (Overlay)',
+  'gamebarft.exe': 'Xbox Game Bar (Overlay)',
   // AI Assistants & Messaging Overlays
   'chatgpt.exe': 'ChatGPT Desktop (AI)',
   'claude.exe': 'Claude Desktop (AI)',
   'copilot.exe': 'Microsoft Copilot (AI)',
+  'perplexity.exe': 'Perplexity (AI)',
+  'chatbox.exe': 'Chatbox (AI)',
+  'ollama.exe': 'Ollama (AI)',
+  'ollama app.exe': 'Ollama (AI)',
+  'jan.exe': 'Jan AI',
+  'lmstudio.exe': 'LM Studio (AI)',
+  'gemini.exe': 'Gemini Desktop (AI)',
+  'cortana.exe': 'Cortana',
   'whatsapp.exe': 'WhatsApp Desktop',
   'telegram.exe': 'Telegram Desktop',
-  'discord.exe': 'Discord (Overlay / Chat)'
+  'discord.exe': 'Discord (Overlay / Chat)',
+  'slack.exe': 'Slack (Chat / Overlay)'
 };
 
 function findBlockedDesktopProcesses(tasklistCsvOutput) {
@@ -212,6 +239,21 @@ function findBlockedDesktopProcesses(tasklistCsvOutput) {
     const imageName = (match ? match[1] : trimmed.split(',')[0].replace(/"/g, '')).trim().toLowerCase();
     if (BLOCKED_DESKTOP_PROCESS_MAP[imageName]) {
       detected.add(BLOCKED_DESKTOP_PROCESS_MAP[imageName]);
+    }
+
+    // Also check window title if verbose tasklist /V is used
+    const parts = trimmed.split('","');
+    if (parts.length >= 9) {
+      const winTitle = (parts[parts.length - 1] || '').replace(/"/g, '').trim().toLowerCase();
+      if (winTitle && winTitle !== 'n/a' && !winTitle.includes('exambro')) {
+        if (winTitle.includes('chatgpt') || winTitle.includes('claude ai') || winTitle.includes('copilot') || winTitle.includes('perplexity')) {
+          detected.add(`AI Assistant di Browser/Window ("${parts[parts.length - 1].replace(/"/g, '').slice(0, 32)}")`);
+        } else if (winTitle.includes('anydesk') || winTitle.includes('teamviewer') || winTitle.includes('ultraviewer') || winTitle.includes('rustdesk')) {
+          detected.add(`Remote Desktop ("${parts[parts.length - 1].replace(/"/g, '').slice(0, 32)}")`);
+        } else if (winTitle.includes('scrcpy') || winTitle.includes('screen mirroring') || winTitle.includes('apowermirror') || winTitle.includes('vysor')) {
+          detected.add(`Mirroring HP ("${parts[parts.length - 1].replace(/"/g, '').slice(0, 32)}")`);
+        }
+      }
     }
   }
   return Array.from(detected);
@@ -258,6 +300,37 @@ function findBluetoothAudioDevices(pnpOutput) {
     }
   }
   return Array.from(detected);
+}
+
+function evaluateDesktopSecurity({ displayCount = 1, blockedProcesses = [], bluetoothAudioDevices = [] } = {}) {
+  const reasons = [];
+  if (displayCount > 1) {
+    reasons.push({
+      title: `Terdeteksi ${displayCount} Monitor / Proyektor Aktif`,
+      fix: 'Cabut kabel monitor eksternal atau proyektor tambahan, atau tekan tombol Windows + P lalu pilih opsi "PC screen only".'
+    });
+  }
+
+  if (Array.isArray(blockedProcesses) && blockedProcesses.length > 0) {
+    reasons.push({
+      title: `Aplikasi Terlarang Terdeteksi Aktif: ${blockedProcesses.join(', ')}`,
+      fix: 'Tutup aplikasi AI (ChatGPT/Copilot/Claude), remote desktop (AnyDesk/TeamViewer/scrcpy), atau perekam layar tersebut dari Taskbar atau Task Manager.'
+    });
+  }
+
+  if (Array.isArray(bluetoothAudioDevices) && bluetoothAudioDevices.length > 0) {
+    reasons.push({
+      title: `Perangkat Audio / Headset Terhubung (${bluetoothAudioDevices.join(', ')})`,
+      fix: 'Putuskan koneksi Bluetooth dan cabut earphone/headset kabel/dummy jack agar suara peringatan pengawas terdengar jelas di speaker laptop/komputer.'
+    });
+  }
+
+  return {
+    ok: reasons.length === 0,
+    securityBlocked: reasons.length > 0,
+    reasons,
+    error: reasons.map((r, i) => `${i + 1}. ${r.title} → Solusi: ${r.fix}`).join('\n')
+  };
 }
 
 const ANTI_COPY_CSS = [
@@ -946,6 +1019,7 @@ module.exports = {
   isBlockedExamShortcut,
   findBlockedDesktopProcesses,
   findBluetoothAudioDevices,
+  evaluateDesktopSecurity,
   getAntiCopyScript,
   getFormExtractorScript
 };

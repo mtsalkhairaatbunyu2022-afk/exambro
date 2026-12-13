@@ -477,14 +477,7 @@ app.on('web-contents-created', (_, contents) => {
   });
 });
 
-ipcMain.handle('exam:normalize-url', async (_, rawUrl) => normalizeExamUrl(rawUrl));
-
-ipcMain.handle('exam:start', async (_, rawUrl) => {
-  const checked = normalizeExamUrl(rawUrl);
-  if (!checked.valid) {
-    return { ok: false, error: checked.error };
-  }
-
+async function checkCurrentDesktopSecurity() {
   const blockingReasons = [];
   const displays = screen.getAllDisplays();
   if (displays.length > 1) {
@@ -502,14 +495,14 @@ ipcMain.handle('exam:start', async (_, rawUrl) => {
   if (blockedProcs.length > 0) {
     blockingReasons.push({
       title: `Aplikasi Terlarang Terdeteksi Aktif: ${blockedProcs.join(', ')}`,
-      fix: 'Tutup aplikasi AI (ChatGPT/Copilot), remote desktop (AnyDesk/TeamViewer/scrcpy), atau perekam layar tersebut dari Taskbar atau Task Manager.'
+      fix: 'Tutup aplikasi AI (ChatGPT/Copilot/Claude), remote desktop (AnyDesk/TeamViewer/scrcpy), atau perekam layar tersebut dari Taskbar atau Task Manager.'
     });
   }
 
   if (btDevices.length > 0) {
     blockingReasons.push({
       title: `Perangkat Audio / Headset Terhubung (${btDevices.join(', ')})`,
-      fix: 'Putuskan koneksi Bluetooth dan cabut earphone/headset kabel agar suara peringatan pengawas terdengar jelas di ruangan kelas.'
+      fix: 'Putuskan koneksi Bluetooth dan cabut earphone/headset kabel/dummy jack agar suara peringatan pengawas terdengar jelas di speaker laptop/komputer.'
     });
   }
 
@@ -520,6 +513,28 @@ ipcMain.handle('exam:start', async (_, rawUrl) => {
       reasons: blockingReasons,
       error: blockingReasons.map((r, i) => `${i + 1}. ${r.title} → Solusi: ${r.fix}`).join('\n')
     };
+  }
+
+  return {
+    ok: true,
+    securityBlocked: false,
+    reasons: []
+  };
+}
+
+ipcMain.handle('security:check-pre-exam', async () => checkCurrentDesktopSecurity());
+
+ipcMain.handle('exam:normalize-url', async (_, rawUrl) => normalizeExamUrl(rawUrl));
+
+ipcMain.handle('exam:start', async (_, rawUrl) => {
+  const checked = normalizeExamUrl(rawUrl);
+  if (!checked.valid) {
+    return { ok: false, error: checked.error };
+  }
+
+  const secCheck = await checkCurrentDesktopSecurity();
+  if (!secCheck.ok) {
+    return secCheck;
   }
 
   examState.active = true;

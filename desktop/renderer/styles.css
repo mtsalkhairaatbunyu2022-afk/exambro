@@ -416,7 +416,44 @@ textarea {
   color: #ffffff;
 }
 
+.btn-warning {
+  background: #f59e0b;
+  color: #111827;
+  font-weight: 700;
+  border: 1px solid #fbbf24;
+}
+
+.btn-warning:hover {
+  background: #d97706;
+  color: #ffffff;
+}
+
 .full-width { width: 100%; }
+
+.security-alert-banner {
+  background: linear-gradient(135deg, rgba(185, 28, 28, 0.88) 0%, rgba(153, 27, 27, 0.92) 100%);
+  border: 1px solid #ef4444;
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  box-shadow: 0 4px 16px rgba(239, 68, 68, 0.3);
+}
+
+.security-banner-text strong {
+  color: #fee2e2;
+  font-size: 14.5px;
+  display: block;
+}
+
+.security-banner-text p {
+  color: #fecaca;
+  font-size: 13px;
+  margin-top: 2px;
+}
 
 .update-banner {
   background: linear-gradient(135deg, rgba(0, 121, 107, 0.78) 0%, rgba(2, 119, 189, 0.74) 100%);
