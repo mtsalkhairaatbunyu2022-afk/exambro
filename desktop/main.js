@@ -765,7 +765,22 @@ ipcMain.handle('tts:speak-native', async (_, rawText, options = {}) => {
 
   const onlineNow = net.isOnline();
 
-  // 1. Try local Windows Indonesian voice (WinRT OneCore + SAPI5) both offline & online
+  // 1. Prioritize online Indonesian TTS MP3 when online (natural Google male Indonesian voice)
+  if (onlineNow) {
+    const onlineDataUrl = await fetchOnlineIndonesianTts(cleanText);
+    if (onlineDataUrl) {
+      const payload = {
+        ok: true,
+        engine: 'online-id-male',
+        pitchShiftToMale: false,
+        dataUrl: onlineDataUrl
+      };
+      cacheTtsAudio(cleanText, payload);
+      return payload;
+    }
+  }
+
+  // 2. Try local Windows Indonesian voice (WinRT OneCore + SAPI5)
   if (process.platform === 'win32' && cachedWindowsIdVoiceAvailable !== false) {
     const wavIdPath = path.join(os.tmpdir(), `exambro-tts-id-${Date.now()}.wav`);
     const idRes = await runWindowsSpeechSynth(cleanText, wavIdPath, true);
