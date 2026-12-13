@@ -470,12 +470,7 @@ class MainActivity : ComponentActivity() {
         hasTriedSystemDefaultFallback = false
         leftAppToBackground = false
         isWelcomeAttemptInFlight = false
-        val wasConfigChange = savedInstanceState?.getBoolean(KEY_WELCOME_CONFIG_CHANGE, false) ?: false
-        hasPlayedWelcomeThisSession = if (wasConfigChange) {
-            savedInstanceState?.getBoolean(KEY_WELCOME_PLAYED, false) ?: false
-        } else {
-            false
-        }
+        hasPlayedWelcomeThisSession = false
 
         synchronized(pendingSpeechQueue) {
             pendingSpeechQueue.clear()
