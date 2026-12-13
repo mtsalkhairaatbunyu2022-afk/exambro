@@ -509,6 +509,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (!isExamActive) {
+            hasPlayedWelcomeThisSession = false
+            isWelcomeAttemptInFlight = false
+        }
+    }
+
     override fun onRestart() {
         super.onRestart()
         if (leftAppToBackground && !isExamActive) {

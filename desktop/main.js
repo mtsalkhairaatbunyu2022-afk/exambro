@@ -193,9 +193,6 @@ function applyKioskLock(enabled) {
           if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.setAlwaysOnTop(true, 'screen-saver');
             mainWindow.moveTop();
-            if (!mainWindow.isFocused()) {
-              triggerViolation('Jendela lain atau tombol melayang mengambil fokus layar ujian!');
-            }
           }
           const displays = screen.getAllDisplays();
           if (displays.length > 1) {
