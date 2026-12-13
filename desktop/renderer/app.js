@@ -244,9 +244,6 @@
     setTimeout(() => {
       speakMaleWarning('SELAMAT DATANG');
     }, 600);
-    setTimeout(() => {
-      runStartupSecurityCheck(true);
-    }, 850);
   });
 
   // --- Network badge & security badge ---
@@ -706,12 +703,6 @@
       return;
     }
     urlErrorText.classList.add('hidden');
-
-    const sec = await api.checkPreExamSecurity();
-    if (sec && sec.securityBlocked && Array.isArray(sec.reasons) && sec.reasons.length > 0) {
-      showSecurityBlockModal(sec.reasons, rawUrl);
-      return;
-    }
 
     const res = await api.startExam(rawUrl);
     if (!res.ok) {

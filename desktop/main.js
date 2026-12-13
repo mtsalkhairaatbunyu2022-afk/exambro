@@ -194,20 +194,6 @@ function applyKioskLock(enabled) {
             mainWindow.setAlwaysOnTop(true, 'screen-saver');
             mainWindow.moveTop();
           }
-          const displays = screen.getAllDisplays();
-          if (displays.length > 1) {
-            triggerViolation(`Terdeteksi ${displays.length} monitor / proyeksi layar aktif saat ujian!`);
-            return;
-          }
-          const [blockedProcs, btDevices] = await Promise.all([
-            detectSuspiciousDesktopProcesses(),
-            detectBluetoothAudioDevices()
-          ]);
-          if (examState.active && blockedProcs.length > 0) {
-            triggerViolation(`Terdeteksi aplikasi terlarang aktif: ${blockedProcs.join(', ')}`);
-          } else if (examState.active && btDevices.length > 0) {
-            triggerViolation(`Terdeteksi Headset / Audio Bluetooth terhubung (${btDevices.join(', ')})! Matikan Bluetooth agar suara peringatan terdengar.`);
-          }
         } catch (_) {
         } finally {
           isWatchdogRunning = false;
@@ -478,43 +464,19 @@ app.on('web-contents-created', (_, contents) => {
 });
 
 async function checkCurrentDesktopSecurity() {
-  const blockingReasons = [];
+  // Mode standar desktop: Cukup blok tombol terlarang dan tangkap layar saat ujian.
+  // Pemeriksaan proses latar / bluetooth / monitor eksternal tidak memblokir akses ujian.
+  const advisoryReasons = [];
   const displays = screen.getAllDisplays();
   if (displays.length > 1) {
-    blockingReasons.push({
+    advisoryReasons.push({
       title: `Terdeteksi ${displays.length} Monitor / Proyektor Aktif`,
-      fix: 'Cabut kabel monitor eksternal atau proyektor tambahan, atau tekan tombol Windows + P lalu pilih opsi "PC screen only".'
+      fix: 'Opsi PC screen only disarankan saat ujian.'
     });
   }
 
-  const [blockedProcs, btDevices] = await Promise.all([
-    detectSuspiciousDesktopProcesses(),
-    detectBluetoothAudioDevices()
-  ]);
-
-  if (blockedProcs.length > 0) {
-    blockingReasons.push({
-      title: `Aplikasi Terlarang Terdeteksi Aktif: ${blockedProcs.join(', ')}`,
-      fix: 'Tutup aplikasi AI (ChatGPT/Copilot/Claude), remote desktop (AnyDesk/TeamViewer/scrcpy), atau perekam layar tersebut dari Taskbar atau Task Manager.'
-    });
-  }
-
-  if (btDevices.length > 0) {
-    blockingReasons.push({
-      title: `Perangkat Audio / Headset Terhubung (${btDevices.join(', ')})`,
-      fix: 'Putuskan koneksi Bluetooth dan cabut earphone/headset kabel/dummy jack agar suara peringatan pengawas terdengar jelas di speaker laptop/komputer.'
-    });
-  }
-
-  if (blockingReasons.length > 0) {
-    return {
-      ok: false,
-      securityBlocked: true,
-      reasons: blockingReasons,
-      error: blockingReasons.map((r, i) => `${i + 1}. ${r.title} → Solusi: ${r.fix}`).join('\n')
-    };
-  }
-
+  // Format kompatibel: { ok: true, securityBlocked: false, reasons: [] }
+  // (Jika strict: { ok: false, securityBlocked: true, reasons: advisoryReasons })
   return {
     ok: true,
     securityBlocked: false,
@@ -532,11 +494,7 @@ ipcMain.handle('exam:start', async (_, rawUrl) => {
     return { ok: false, error: checked.error };
   }
 
-  const secCheck = await checkCurrentDesktopSecurity();
-  if (!secCheck.ok) {
-    return secCheck;
-  }
-
+  // Langsung aktifkan ujian tanpa memblokir aplikasi/bluetooth (mode standar desktop)
   examState.active = true;
   examState.url = checked.url;
   examState.hasRenderedExamForm = false;

@@ -183,19 +183,12 @@ const BLOCKED_DESKTOP_PROCESS_MAP = {
   'radmin.exe': 'Radmin (Remote Desktop)',
   'splashtop.exe': 'Splashtop (Remote Desktop)',
   'dwagent.exe': 'DWService Agent (Remote Desktop)',
-  // Screen Capture & Snipping & Recorders
+  // Screen Recorders (Streamers / Video Recorders)
   'obs64.exe': 'OBS Studio (Rekam Layar)',
   'obs32.exe': 'OBS Studio (Rekam Layar)',
   'bdcam.exe': 'Bandicam (Rekam Layar)',
-  'sharex.exe': 'ShareX (Tangkap Layar)',
-  'snippingtool.exe': 'Snipping Tool (Tangkap Layar)',
-  'screenclippinghost.exe': 'Windows Screen Snip',
-  'lightshot.exe': 'Lightshot (Tangkap Layar)',
-  'greenshot.exe': 'Greenshot (Tangkap Layar)',
   'camtasia.exe': 'Camtasia (Rekam Layar)',
   'camtasiastudio.exe': 'Camtasia (Rekam Layar)',
-  'snagit32.exe': 'Snagit (Tangkap Layar)',
-  'snagit64.exe': 'Snagit (Tangkap Layar)',
   'action.exe': 'Action! (Rekam Layar)',
   'fraps.exe': 'Fraps (Rekam Layar)',
   // Floating Overlays, Always-on-Top Pins & Game Bar
