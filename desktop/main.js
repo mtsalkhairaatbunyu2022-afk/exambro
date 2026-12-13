@@ -793,7 +793,7 @@ ipcMain.handle('tts:speak-native', async (_, rawText, options = {}) => {
           const payload = {
             ok: true,
             engine: 'windows-sapi-id',
-            pitchShiftToMale: !idRes.isMale,
+            pitchShiftToMale: true,
             dataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}`
           };
           cacheTtsAudio(cleanText, payload);
@@ -835,7 +835,7 @@ ipcMain.handle('tts:speak-native', async (_, rawText, options = {}) => {
           const payload = {
             ok: true,
             engine: 'windows-sapi-male',
-            pitchShiftToMale: !fbRes.isMale,
+            pitchShiftToMale: true,
             dataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}`
           };
           cacheTtsAudio(cleanText, payload);
