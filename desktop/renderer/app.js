@@ -549,7 +549,8 @@
     if (trimmedName) {
       nameWatermarkLayer.classList.remove('hidden');
       nameWatermarkText.textContent = trimmedName.toUpperCase();
-      nameWatermarkText.style.color = `rgba(27, 94, 32, ${watermarkPrefs.nameOpacity})`;
+      const effectiveAlpha = Math.min(0.65, Math.max(0.24, (watermarkPrefs.nameOpacity || 0.16) * 1.75));
+      nameWatermarkText.style.color = `rgba(13, 71, 161, ${effectiveAlpha.toFixed(2)})`;
       const basePx = watermarkPrefs.nameSizePx || 30;
       const responsivePx = vw >= 1280 ? basePx : Math.max(20, Math.round(basePx * 0.82));
       nameWatermarkText.style.fontSize = `${responsivePx}px`;

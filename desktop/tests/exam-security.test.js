@@ -477,3 +477,18 @@ test('desktop token extraction supports case-insensitive exit password, historic
   assert.match(extractor, /document\.addEventListener\('focusout'/);
   assert.match(extractor, /window\.addEventListener\('beforeunload'/);
 });
+
+test('desktop continuously updates student name on dropdown/radio changes and styles running text in high-contrast blue', () => {
+  const extractor = getFormExtractorScript();
+  const appJs = fs.readFileSync(path.join(__dirname, '../renderer/app.js'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(__dirname, '../renderer/styles.css'), 'utf8');
+
+  assert.match(extractor, /hasAnyNameFieldInDom/);
+  assert.doesNotMatch(extractor, /if\s*\(\s*!nameSent\s*\|\|\s*!window\.__exambroLastSentName\s*\)/);
+  assert.match(extractor, /attributeFilter:\s*\['aria-selected',\s*'aria-checked',\s*'class'\]/);
+  assert.match(extractor, /setTimeout\(extractFormFields,\s*80\)/);
+  assert.match(extractor, /nama kelas/);
+
+  assert.match(appJs, /rgba\(13,\s*71,\s*161,/);
+  assert.match(stylesCss, /\.name-watermark-text\s*\{[\s\S]*rgba\(13,\s*71,\s*161,/);
+});

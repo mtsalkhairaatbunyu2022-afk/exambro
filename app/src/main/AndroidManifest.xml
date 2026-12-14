@@ -19,15 +19,59 @@
         <intent>
             <action android:name="android.intent.action.CHECK_TTS_DATA" />
         </intent>
-        <!-- Popular AI, Chatbots, Cloners & Remote Tools -->
+        <!-- Allow querying launcher apps to detect all installed AI apps -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Popular AI, Chatbots, Homework Solvers, Cloners & Remote Tools -->
         <package android:name="com.openai.chatgpt" />
         <package android:name="com.microsoft.copilot" />
+        <package android:name="com.microsoft.bing" />
         <package android:name="ai.perplexity.app.android" />
         <package android:name="com.google.android.apps.bard" />
         <package android:name="com.anthropic.claude" />
-        <package android:name="co.brainly" />
+        <package android:name="com.deepseek.chat" />
+        <package android:name="ai.x.grok" />
+        <package android:name="com.aliyun.tongyi" />
+        <package android:name="ai.qwenlm.chat" />
+        <package android:name="com.quora.poe" />
+        <package android:name="com.poe.android" />
         <package android:name="com.quora.android" />
         <package android:name="com.meta.ai" />
+        <package android:name="com.facebook.stella" />
+        <package android:name="com.ciciai.app" />
+        <package android:name="com.larus.wolf" />
+        <package android:name="com.luzia.app" />
+        <package android:name="so.luzia.app" />
+        <package android:name="im.monica.app" />
+        <package android:name="ai.monica.app" />
+        <package android:name="com.scaleup.chatai" />
+        <package android:name="com.aiby.chaton" />
+        <package android:name="com.codeway.chatapp" />
+        <package android:name="com.appnation.geniechat" />
+        <package android:name="xyz.chatboxapp.chatbox" />
+        <package android:name="ai.character.app" />
+        <package android:name="ai.inflection.pi" />
+        <package android:name="com.moonshot.kimichat" />
+        <package android:name="com.coze.android" />
+        <package android:name="co.brainly" />
+        <package android:name="com.education.gauthmath" />
+        <package android:name="com.questionai.app" />
+        <package android:name="com.microblink.photomath" />
+        <package android:name="com.google.socratic" />
+        <package android:name="com.bagatrix.mathway.android" />
+        <package android:name="com.devsense.symbolab" />
+        <package android:name="ai.solvely.app" />
+        <package android:name="ai.answer.app" />
+        <package android:name="com.snapsolve.app" />
+        <package android:name="ai.studyx.app" />
+        <package android:name="com.chegg" />
+        <package android:name="com.coursehero.coursehero" />
+        <package android:name="com.replika.app" />
+        <package android:name="ai.chai.app" />
+        <package android:name="com.talkie.ai" />
+        <package android:name="com.polybuzz.ai" />
         <package android:name="com.lbe.parallel.intl" />
         <package android:name="com.ludashi.dualspace" />
         <package android:name="com.vmos.pro" />

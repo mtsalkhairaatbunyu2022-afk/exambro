@@ -714,7 +714,12 @@ function getFormExtractorScript() {
           titleLower.indexOf('nama pengawas') !== -1 ||
           titleLower.indexOf('nama mapel') !== -1 ||
           titleLower.indexOf('nama mata pelajaran') !== -1 ||
+          titleLower.indexOf('nama pelajaran') !== -1 ||
           titleLower.indexOf('nama ujian') !== -1 ||
+          titleLower.indexOf('nama kelas') !== -1 ||
+          titleLower.indexOf('nama rombel') !== -1 ||
+          titleLower.indexOf('nama kelompok') !== -1 ||
+          titleLower.indexOf('nama jurusan') !== -1 ||
           titleLower.indexOf('nama ruangan') !== -1 ||
           titleLower.indexOf('nama ruang') !== -1;
       }
@@ -727,14 +732,20 @@ function getFormExtractorScript() {
           titleLower.indexOf('nama siswa') !== -1 ||
           titleLower.indexOf('nama peserta') !== -1 ||
           titleLower.indexOf('nama murid') !== -1 ||
-          titleLower.indexOf('nama santri') !== -1
+          titleLower.indexOf('nama santri') !== -1 ||
+          titleLower.indexOf('pilih nama') !== -1 ||
+          titleLower.indexOf('daftar nama') !== -1
         ) {
           return 3;
         }
         if (titleLower.indexOf('nama') !== -1) {
           return 2;
         }
-        if (titleLower.indexOf('pilih siswa') !== -1 || titleLower.indexOf('pilih peserta') !== -1) {
+        if (
+          titleLower.indexOf('pilih siswa') !== -1 ||
+          titleLower.indexOf('pilih peserta') !== -1 ||
+          titleLower.indexOf('peserta ujian') !== -1
+        ) {
           return 1;
         }
         return 0;
@@ -745,6 +756,7 @@ function getFormExtractorScript() {
         if (!v || v.length > 80) return '';
         var low = v.toLowerCase();
         if (
+          low === '__other_option__' ||
           low === 'pilih' ||
           low === 'choose' ||
           low === 'select' ||
@@ -767,27 +779,55 @@ function getFormExtractorScript() {
         }
         var radio = item.querySelector('div[role="radio"][aria-checked="true"]');
         if (radio) {
-          var rv = cleanCandidateValue(radio.getAttribute('data-value') || radio.textContent);
+          var rawRadioAttr = radio.getAttribute('data-value') || '';
+          var radioLabelEl = radio.querySelector('.aDTYNe, .ulDsOb, span');
+          var rawRadio = (rawRadioAttr && rawRadioAttr !== '__other_option__' ? rawRadioAttr : '') ||
+            (radioLabelEl ? radioLabelEl.textContent : '') ||
+            radio.textContent;
+          var rv = cleanCandidateValue(rawRadio);
           if (rv) return rv;
         }
-        var selectedOpts = item.querySelectorAll(
-          'div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"], div[role="listbox"] .KKjvXb'
+        var nativeRadio = item.querySelector('input[type="radio"]:checked');
+        if (nativeRadio) {
+          var nrLabel = nativeRadio.closest ? nativeRadio.closest('label') : null;
+          var nrv = cleanCandidateValue(nativeRadio.value || (nrLabel ? nrLabel.textContent : ''));
+          if (nrv) return nrv;
+        }
+        var primaryOpts = item.querySelectorAll(
+          'div[role="option"][aria-selected="true"], div[role="listbox"] div[aria-selected="true"]'
         );
-        for (var i = 0; i < selectedOpts.length; i++) {
-          var opt = selectedOpts[i];
+        for (var i = 0; i < primaryOpts.length; i++) {
+          var opt = primaryOpts[i];
+          var dataVal = opt.getAttribute('data-value') || '';
           var labelSpan = opt.querySelector('.vRMGwf, span');
-          var rawOpt = opt.getAttribute('data-value') || (labelSpan ? labelSpan.textContent : '') || opt.textContent;
+          var rawOpt = (dataVal && dataVal !== '__other_option__' ? dataVal : '') ||
+            (labelSpan ? labelSpan.textContent : '') ||
+            opt.textContent;
           var ov = cleanCandidateValue(rawOpt);
           if (ov) return ov;
         }
+        var fallbackOpts = item.querySelectorAll('div[role="listbox"] .KKjvXb');
+        for (var j = 0; j < fallbackOpts.length; j++) {
+          var fOpt = fallbackOpts[j];
+          var fDataVal = fOpt.getAttribute('data-value') || '';
+          var fLabelSpan = fOpt.querySelector('.vRMGwf, span');
+          var fRawOpt = (fDataVal && fDataVal !== '__other_option__' ? fDataVal : '') ||
+            (fLabelSpan ? fLabelSpan.textContent : '') ||
+            fOpt.textContent;
+          var fov = cleanCandidateValue(fRawOpt);
+          if (fov) return fov;
+        }
         var combobox = item.querySelector('div[role="combobox"]');
         if (combobox) {
-          var cv = cleanCandidateValue(combobox.textContent);
+          var cbSpan = combobox.querySelector('.vRMGwf, span');
+          var cv = cleanCandidateValue((cbSpan ? cbSpan.textContent : '') || combobox.textContent);
           if (cv) return cv;
         }
         var selectEl = item.querySelector('select');
-        if (selectEl && selectEl.selectedIndex > 0) {
-          var sv = cleanCandidateValue(selectEl.value);
+        if (selectEl && selectEl.selectedIndex >= 0) {
+          var selOpt = selectEl.options && selectEl.options[selectEl.selectedIndex];
+          var selRaw = (selOpt ? (selOpt.text || selOpt.value) : '') || selectEl.value;
+          var sv = cleanCandidateValue(selRaw);
           if (sv) return sv;
         }
         return '';
@@ -905,14 +945,32 @@ function getFormExtractorScript() {
         return false;
       }
 
+      function hasAnyNameFieldInDom() {
+        try {
+          var items = document.querySelectorAll('div[role="listitem"], div[data-params], div[role="list"] > div');
+          for (var i = 0; i < items.length; i++) {
+            var item = items[i];
+            var headingEl = item.querySelector('[role="heading"], .M7eMe, .HoXoMd');
+            var headingText = headingEl ? (headingEl.textContent || '') : '';
+            var titleText = (headingText || item.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+            var textInput = item.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea');
+            var inputHint = textInput ? ((textInput.getAttribute('aria-label') || '') + ' ' + (textInput.getAttribute('placeholder') || '')).toLowerCase() : '';
+            if (getNameTitlePriority(titleText) > 0 || (inputHint && getNameTitlePriority(inputHint) > 0)) {
+              if (isVisibleControl(textInput || item)) return true;
+            }
+          }
+        } catch (_) {}
+        return false;
+      }
+
       function extractFormFields() {
         var passwordSent = Boolean(window.__exambroLastSentPwd);
         var nameSent = Boolean(window.__exambroLastSentName);
         var formFilledSent = Boolean(window.__exambroFormFilledNotified);
 
-        // Retain exact pattern for tests; only exit early if password field is no longer present in DOM
+        // Retain exact pattern for tests; only exit early if neither password nor name field is present in DOM
         if (passwordSent && nameSent && formFilledSent) {
-          if (!hasAnyPasswordFieldInDom()) {
+          if (!hasAnyPasswordFieldInDom() && !hasAnyNameFieldInDom()) {
             return;
           }
         }
@@ -951,17 +1009,15 @@ function getFormExtractorScript() {
             }
           }
 
-          if (!nameSent || !window.__exambroLastSentName) {
-            var nameScore = getNameTitlePriority(titleText);
-            if (nameScore === 0 && inputHint) {
-              nameScore = getNameTitlePriority(inputHint);
-            }
-            if (nameScore > bestNameScore) {
-              var candidateName = readItemChoiceValue(item, textInput);
-              if (candidateName) {
-                bestName = candidateName;
-                bestNameScore = nameScore;
-              }
+          var nameScore = getNameTitlePriority(titleText);
+          if (nameScore === 0 && inputHint) {
+            nameScore = getNameTitlePriority(inputHint);
+          }
+          if (nameScore > bestNameScore) {
+            var candidateName = readItemChoiceValue(item, textInput);
+            if (candidateName) {
+              bestName = candidateName;
+              bestNameScore = nameScore;
             }
           }
         }
@@ -1031,12 +1087,14 @@ function getFormExtractorScript() {
         }, true);
         document.addEventListener('click', function(e) {
           var el = e && e.target;
-          var isBtn = el && (
+          var isInteractiveChoiceOrBtn = el && (
             (el.getAttribute && (el.getAttribute('role') === 'button' || el.getAttribute('type') === 'submit')) ||
-            (el.closest && Boolean(el.closest('div[role="button"], button, [role="radio"], [role="option"], .uArJ5e')))
+            (el.closest && Boolean(el.closest('div[role="button"], button, [role="radio"], [role="option"], [role="listbox"], select, .MocG8c, .KKjvXb, .uArJ5e')))
           );
-          if (isBtn) {
+          if (isInteractiveChoiceOrBtn) {
             scheduleExtract(true);
+            setTimeout(extractFormFields, 80);
+            setTimeout(extractFormFields, 260);
           } else {
             scheduleExtract(false);
           }
@@ -1058,11 +1116,11 @@ function getFormExtractorScript() {
             extractTimer = setTimeout(function() {
               extractTimer = null;
               extractFormFields();
-            }, 300);
+            }, 140);
           });
           var rootEl = document.body || document.documentElement;
           if (rootEl) {
-            obs.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'aria-checked'] });
+            obs.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'aria-checked', 'class'] });
           }
         }
         setInterval(extractFormFields, 800);

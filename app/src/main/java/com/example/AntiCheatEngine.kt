@@ -3,6 +3,7 @@ package com.example
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
@@ -78,15 +79,63 @@ object AntiCheatEngine {
     )
 
     private val bypassAppCatalog = listOf(
-        // AI & Homework Solvers
+        // AI Assistants, Chatbots & Homework Solvers
         BypassAppInfo("ChatGPT", "com.openai.chatgpt", "AI"),
         BypassAppInfo("Copilot", "com.microsoft.copilot", "AI"),
+        BypassAppInfo("Microsoft Bing (Copilot AI)", "com.microsoft.bing", "AI"),
         BypassAppInfo("Perplexity", "ai.perplexity.app.android", "AI"),
         BypassAppInfo("Gemini", "com.google.android.apps.bard", "AI"),
         BypassAppInfo("Claude", "com.anthropic.claude", "AI"),
+        BypassAppInfo("DeepSeek", "com.deepseek.chat", "AI"),
+        BypassAppInfo("Grok", "ai.x.grok", "AI"),
+        BypassAppInfo("Qwen AI", "com.aliyun.tongyi", "AI"),
+        BypassAppInfo("Qwen Chat", "ai.qwenlm.chat", "AI"),
+        BypassAppInfo("Qwen", "com.qwen.chat", "AI"),
+        BypassAppInfo("Poe", "com.quora.poe", "AI"),
+        BypassAppInfo("Poe AI", "com.poe.android", "AI"),
         BypassAppInfo("Brainly", "co.brainly", "AI"),
         BypassAppInfo("Quora", "com.quora.android", "AI"),
         BypassAppInfo("Meta AI", "com.meta.ai", "AI"),
+        BypassAppInfo("Meta AI (Stella)", "com.facebook.stella", "AI"),
+        BypassAppInfo("Cici AI", "com.ciciai.app", "AI"),
+        BypassAppInfo("Cici", "com.larus.wolf", "AI"),
+        BypassAppInfo("Cici AI", "com.bytedance.cici", "AI"),
+        BypassAppInfo("Luzia AI", "com.luzia.app", "AI"),
+        BypassAppInfo("Luzia", "so.luzia.app", "AI"),
+        BypassAppInfo("Monica AI", "im.monica.app", "AI"),
+        BypassAppInfo("Monica AI", "ai.monica.app", "AI"),
+        BypassAppInfo("Nova AI", "com.scaleup.chatai", "AI"),
+        BypassAppInfo("ChatOn AI", "com.aiby.chaton", "AI"),
+        BypassAppInfo("ChatOn", "com.chaton.ai", "AI"),
+        BypassAppInfo("Ask AI", "com.codeway.chatapp", "AI"),
+        BypassAppInfo("Genie AI", "com.appnation.geniechat", "AI"),
+        BypassAppInfo("ChatBox AI", "xyz.chatboxapp.chatbox", "AI"),
+        BypassAppInfo("ChatBox", "com.chatbox.ai", "AI"),
+        BypassAppInfo("Character.AI", "ai.character.app", "AI"),
+        BypassAppInfo("Pi AI", "ai.inflection.pi", "AI"),
+        BypassAppInfo("You.com AI", "com.you.browser", "AI"),
+        BypassAppInfo("You.com", "com.you.ai", "AI"),
+        BypassAppInfo("Kimi AI", "com.moonshot.kimichat", "AI"),
+        BypassAppInfo("Coze AI", "com.coze.android", "AI"),
+        BypassAppInfo("Coze", "com.bytedance.coze", "AI"),
+        BypassAppInfo("Gauthmath / Gauth AI", "com.education.gauthmath", "AI"),
+        BypassAppInfo("Gauth AI", "com.gauth.math", "AI"),
+        BypassAppInfo("Question.AI", "com.questionai.app", "AI"),
+        BypassAppInfo("Question.AI", "com.d3.questionai", "AI"),
+        BypassAppInfo("Photomath", "com.microblink.photomath", "AI"),
+        BypassAppInfo("Socratic", "com.google.socratic", "AI"),
+        BypassAppInfo("Mathway", "com.bagatrix.mathway.android", "AI"),
+        BypassAppInfo("Symbolab", "com.devsense.symbolab", "AI"),
+        BypassAppInfo("Solvely AI", "ai.solvely.app", "AI"),
+        BypassAppInfo("Answer.AI", "ai.answer.app", "AI"),
+        BypassAppInfo("SnapSolve", "com.snapsolve.app", "AI"),
+        BypassAppInfo("StudyX AI", "ai.studyx.app", "AI"),
+        BypassAppInfo("Chegg", "com.chegg", "AI"),
+        BypassAppInfo("Course Hero", "com.coursehero.coursehero", "AI"),
+        BypassAppInfo("Replika AI", "com.replika.app", "AI"),
+        BypassAppInfo("Chai AI", "ai.chai.app", "AI"),
+        BypassAppInfo("Talkie AI", "com.talkie.ai", "AI"),
+        BypassAppInfo("PolyBuzz AI", "com.polybuzz.ai", "AI"),
         // App Cloners & Virtual Space
         BypassAppInfo("Parallel Space", "com.lbe.parallel.intl", "Kloner / Ruang Virtual"),
         BypassAppInfo("Parallel Space 64Bit", "com.lbe.parallel.intl.arm64", "Kloner / Ruang Virtual"),
@@ -269,18 +318,176 @@ object AntiCheatEngine {
         return detected
     }
 
+    private val bypassCatalogByPackage by lazy {
+        bypassAppCatalog.associateBy { it.packageName.lowercase() }
+    }
+
+    private val safeNonAiPackages = setOf(
+        "com.whatsapp",
+        "com.whatsapp.w4b",
+        "com.instagram.android",
+        "com.facebook.katana",
+        "com.facebook.orca",
+        "com.google.android.gm",
+        "com.android.chrome",
+        "org.mozilla.firefox",
+        "com.google.android.youtube",
+        "com.google.android.apps.docs",
+        "com.google.android.apps.classroom"
+    )
+
+    private val aiPackageSegments = setOf(
+        "ai", "gpt", "chatgpt", "openai", "llm", "chatbot", "chatai", "aichat",
+        "askai", "openchat", "deepseek", "perplexity", "copilot", "anthropic",
+        "claude", "gemini", "grok", "qwen", "tongyi", "kimi", "moonshot",
+        "mistral", "ollama", "huggingchat", "coze", "monica", "luzia", "cici",
+        "ciciai", "poe", "characterai", "replika", "photomath", "gauthmath",
+        "gauth", "questionai", "solvely", "answerai", "snapsolve", "brainly",
+        "socratic", "symbolab", "mathway", "studyx", "chegg", "coursehero",
+        "roboguru", "aibot", "aiassistant", "aitutor", "aihomework", "aisolver",
+        "polybuzz"
+    )
+
+    private val aiStrongPackageSubstrings = listOf(
+        "chatgpt", "openai", "deepseek", "perplexity", "anthropic",
+        "chatai", "aichat", "askai", "chatbox", "chaton", "openchat", "chatbot",
+        "gpt4", "gpt3", "gpt5", "autogpt", "mygpt",
+        "gauthmath", "questionai", "photomath", "snapsolve", "solvely",
+        "answerai", "symbolab", "mathway", "coursehero",
+        "character.ai", "characterai", "huggingchat", "polybuzz",
+        "talkie.ai", "ciciai", "homework.ai", "ai.homework", "ai.solver",
+        "ai.tutor", "ai.assistant"
+    )
+
+    private val aiStrongLabelSubstrings = listOf(
+        "chatgpt", "openai", "deepseek", "perplexity", "copilot",
+        "claude", "gemini", "grok", "qwen", "tongyi", "kimi",
+        "mistral", "ollama", "huggingchat", "chatbot", "chatbox",
+        "chaton", "chatai", "askai", "openchat", "character.ai",
+        "characterai", "replika", "brainly", "gauthmath", "photomath",
+        "question.ai", "questionai", "solvely", "answer.ai", "answerai",
+        "snapsolve", "socratic", "symbolab", "mathway", "studyx",
+        "chegg", "course hero", "coursehero", "roboguru", "monica",
+        "luzia", "ciciai", "polybuzz"
+    )
+
+    private val aiLabelWordRegex = Regex("""(?<![a-z0-9])(a\.?i\.?|gpt-?\d*|llm)(?![a-z0-9])""", RegexOption.IGNORE_CASE)
+    private val aiCamelCaseSuffixRegex = Regex("""(?<=[a-z])AI(?![a-z])""")
+    private val aiLabelBrandWordRegex = Regex("""(?<![a-z0-9])(poe|cici|gauth|bard|meta ai|coze|talkie ai|chai ai)(?![a-z0-9])""", RegexOption.IGNORE_CASE)
+
+    fun isAiApplication(packageName: String, appLabel: String = ""): Boolean {
+        val pkgLower = packageName.trim().lowercase()
+        if (pkgLower.isEmpty() || pkgLower in safeNonAiPackages) return false
+
+        val catalogEntry = bypassCatalogByPackage[pkgLower]
+        if (catalogEntry != null && catalogEntry.category == "AI") return true
+
+        val segments = pkgLower.split('.', '_', '-')
+        if (segments.any { it in aiPackageSegments }) return true
+        if (aiStrongPackageSubstrings.any { pkgLower.contains(it) }) return true
+
+        val trimmedLabel = appLabel.trim()
+        if (trimmedLabel.isNotEmpty()) {
+            if (aiLabelWordRegex.containsMatchIn(trimmedLabel)) return true
+            if (aiCamelCaseSuffixRegex.containsMatchIn(trimmedLabel)) return true
+            if (aiLabelBrandWordRegex.containsMatchIn(trimmedLabel)) return true
+            val labelLower = trimmedLabel.lowercase()
+            if (aiStrongLabelSubstrings.any { labelLower.contains(it) }) return true
+        }
+
+        return false
+    }
+
+    private fun isSystemPackage(appInfo: ApplicationInfo?): Boolean {
+        if (appInfo == null) return false
+        return (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 ||
+            (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+    }
+
     fun getDetectedBypassApps(context: Context): List<BypassAppInfo> {
         val pm = context.packageManager
-        val found = mutableListOf<BypassAppInfo>()
+        val selfPkg = context.packageName.lowercase()
+        val foundMap = LinkedHashMap<String, BypassAppInfo>()
+
+        // 1. Check explicit catalog packages (works even for preinstalled system AI apps like Gemini)
         for (app in bypassAppCatalog) {
+            val key = app.packageName.lowercase()
+            if (key == selfPkg || foundMap.containsKey(key)) continue
             try {
                 pm.getPackageInfo(app.packageName, 0)
-                found.add(app)
+                foundMap[key] = app
             } catch (_: PackageManager.NameNotFoundException) {
             } catch (_: Throwable) {
             }
         }
-        return found
+
+        // 2. Dynamic scan across all installed non-system applications to catch ALL AI apps
+        try {
+            val installedApps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            for (appInfo in installedApps) {
+                val pkg = appInfo.packageName ?: continue
+                val key = pkg.lowercase()
+                if (key == selfPkg || foundMap.containsKey(key)) continue
+
+                val catalogHit = bypassCatalogByPackage[key]
+                if (catalogHit != null) {
+                    foundMap[key] = catalogHit
+                    continue
+                }
+
+                if (isSystemPackage(appInfo)) continue
+
+                val label = try {
+                    pm.getApplicationLabel(appInfo).toString().trim()
+                } catch (_: Throwable) {
+                    ""
+                }
+                if (isAiApplication(pkg, label)) {
+                    foundMap[key] = BypassAppInfo(
+                        name = label.ifBlank { pkg },
+                        packageName = pkg,
+                        category = "AI"
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+        }
+
+        // 3. Supplement with launcher-visible activities (catches wrappers if installed list is restricted)
+        try {
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val activities = pm.queryIntentActivities(launcherIntent, 0)
+            for (resolveInfo in activities) {
+                val actInfo = resolveInfo.activityInfo ?: continue
+                val pkg = actInfo.packageName ?: continue
+                val key = pkg.lowercase()
+                if (key == selfPkg || foundMap.containsKey(key)) continue
+
+                val catalogHit = bypassCatalogByPackage[key]
+                if (catalogHit != null) {
+                    foundMap[key] = catalogHit
+                    continue
+                }
+
+                if (isSystemPackage(actInfo.applicationInfo)) continue
+
+                val label = try {
+                    resolveInfo.loadLabel(pm)?.toString()?.trim().orEmpty()
+                } catch (_: Throwable) {
+                    ""
+                }
+                if (isAiApplication(pkg, label)) {
+                    foundMap[key] = BypassAppInfo(
+                        name = label.ifBlank { pkg },
+                        packageName = pkg,
+                        category = "AI"
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+        }
+
+        return foundMap.values.toList()
     }
 
     fun getSuspiciousDisplays(context: Context): List<String> {
